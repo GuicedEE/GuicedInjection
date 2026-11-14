@@ -75,7 +75,7 @@ public class GuiceContext<J extends GuiceContext<J>> implements IGuiceContext {
      * {@link #setDefaultLogLevel(org.apache.logging.log4j.Level)} or {@link #setDefaultLogLevel(String)}
      * before GuiceContext is initialized. Changing it at runtime will immediately update the root logger level.
      */
-    private static volatile Level defaultLogLevel = Level.DEBUG;
+    private static volatile Level defaultLogLevel = Level.INFO;
 
     static {
         try {
@@ -89,31 +89,33 @@ public class GuiceContext<J extends GuiceContext<J>> implements IGuiceContext {
             config.getRootLogger().removeAppender("DefaultConsole");
             config.getRootLogger().removeAppender("DefaultConsole-2");
 
-            Configurator.setLevel("bitronix.tm", org.apache.logging.log4j.Level.INFO);
-            Configurator.setLevel("org.apache.logging.log4j.jul", Level.ERROR);
-            Configurator.setLevel("org.apache.logging.log4j", Level.ERROR);
-            Configurator.setLevel("io.vertx.ext.web.handler.sockjs.impl", Level.ERROR);
-            Configurator.setLevel("io.vertx.core.net.impl.VertxConnection", Level.ERROR);
-            Configurator.setLevel("io.swagger.v3.core", Level.ERROR);
-            Configurator.setLevel("io.swagger.v3.rest", Level.ERROR);
-            Configurator.setLevel("org.ehcache.core", Level.ERROR);
-            Configurator.setLevel("org.ehcache", Level.ERROR);
-            Configurator.setLevel("org.hibernate", org.apache.logging.log4j.Level.ERROR);
-            Configurator.setLevel("com.hazelcast", org.apache.logging.log4j.Level.INFO);
-            Configurator.setLevel("com.hazelcast.cache.impl ", org.apache.logging.log4j.Level.ERROR);
-            Configurator.setLevel("com.hazelcast.system.logo", org.apache.logging.log4j.Level.ERROR);
-            Configurator.setLevel("com.hazelcast.internal.server.tcp.TcpServerConnection", org.apache.logging.log4j.Level.ERROR);
-            Configurator.setLevel("io.netty", org.apache.logging.log4j.Level.ERROR);
-            Configurator.setLevel("com.mchange", org.apache.logging.log4j.Level.ERROR);
-            Configurator.setLevel("com.zandero", org.apache.logging.log4j.Level.ERROR);
-            Configurator.setLevel("com.google", org.apache.logging.log4j.Level.ERROR);
-            Configurator.setLevel("org.mongodb.driver", Level.ERROR);
-            Configurator.setLevel("com.mongodb.reactivestreams.client", Level.ERROR);
-            Configurator.setLevel("com.mongodb.reactivestreams", Level.ERROR);
-            Configurator.setLevel("jakarta.xml.bind", Level.ERROR);
-            Configurator.setLevel("org.glassfish.jaxb.runtime.v2", Level.ERROR);
-            Configurator.setLevel("jdk.event.security", org.apache.logging.log4j.Level.ERROR);
-            Configurator.setLevel("org.apache.commons.beanutils", org.apache.logging.log4j.Level.ERROR);
+            // Apply logger overrides in one configuration update.
+            Configurator.setLevel(Map.ofEntries(
+                    Map.entry("bitronix.tm", org.apache.logging.log4j.Level.INFO),
+                    Map.entry("org.apache.logging.log4j.jul", Level.ERROR),
+                    Map.entry("org.apache.logging.log4j", Level.ERROR),
+                    Map.entry("io.vertx.ext.web.handler.sockjs.impl", Level.ERROR),
+                    Map.entry("io.vertx.core.net.impl.VertxConnection", Level.ERROR),
+                    Map.entry("io.swagger.v3.core", Level.ERROR),
+                    Map.entry("io.swagger.v3.rest", Level.ERROR),
+                    Map.entry("org.ehcache.core", Level.ERROR),
+                    Map.entry("org.ehcache", Level.ERROR),
+                    Map.entry("org.hibernate", org.apache.logging.log4j.Level.ERROR),
+                    Map.entry("com.hazelcast", org.apache.logging.log4j.Level.INFO),
+                    Map.entry("com.hazelcast.cache.impl ", org.apache.logging.log4j.Level.ERROR),
+                    Map.entry("com.hazelcast.system.logo", org.apache.logging.log4j.Level.ERROR),
+                    Map.entry("com.hazelcast.internal.server.tcp.TcpServerConnection", org.apache.logging.log4j.Level.ERROR),
+                    Map.entry("io.netty", org.apache.logging.log4j.Level.ERROR),
+                    Map.entry("com.mchange", org.apache.logging.log4j.Level.ERROR),
+                    Map.entry("com.zandero", org.apache.logging.log4j.Level.ERROR),
+                    Map.entry("com.google", org.apache.logging.log4j.Level.ERROR),
+                    Map.entry("org.mongodb.driver", Level.ERROR),
+                    Map.entry("com.mongodb.reactivestreams.client", Level.ERROR),
+                    Map.entry("com.mongodb.reactivestreams", Level.ERROR),
+                    Map.entry("jakarta.xml.bind", Level.ERROR),
+                    Map.entry("org.glassfish.jaxb.runtime.v2", Level.ERROR),
+                    Map.entry("jdk.event.security", org.apache.logging.log4j.Level.ERROR),
+                    Map.entry("org.apache.commons.beanutils", org.apache.logging.log4j.Level.ERROR)));
 
             // Determine desired default/root logging level from system properties or environment before applying
             String lvl = getSystemPropertyOrEnvironment("guicedee.log.level",
@@ -143,7 +145,7 @@ public class GuiceContext<J extends GuiceContext<J>> implements IGuiceContext {
 
             // Determine cloud environment and choose console layout
             boolean isCloud = Boolean.parseBoolean(getSystemPropertyOrEnvironment("CLOUD", "false"));
-            ConsoleLayoutOption layoutOption = isCloud ? ConsoleLayoutOption.JSON : ConsoleLayoutOption.CURRENT;
+            ConsoleLayoutOption layoutOption = isCloud ? ConsoleLayoutOption.JSON : ConsoleLayoutOption.HIGHLIGHT;
 
             // Build default layout based on environment
             org.apache.logging.log4j.core.Layout<?> layout = buildConsoleLayout(layoutOption, config);
@@ -153,7 +155,7 @@ public class GuiceContext<J extends GuiceContext<J>> implements IGuiceContext {
                     .setName("Stdout")
                     .setTarget(ConsoleAppender.Target.SYSTEM_OUT)
                     .setLayout((org.apache.logging.log4j.core.Layout<?>) layout)
-                    .setFilter(LevelRangeFilter.createFilter(Level.INFO, Level.DEBUG, Filter.Result.ACCEPT, Filter.Result.DENY))
+                    .setFilter(LevelRangeFilter.createFilter(Level.INFO, Level.TRACE, Filter.Result.ACCEPT, Filter.Result.DENY))
                     .build();
             stdoutAppender.start();
 
@@ -172,34 +174,11 @@ public class GuiceContext<J extends GuiceContext<J>> implements IGuiceContext {
 
             // Associate the appenders with the root logger
             LoggerConfig rootLoggerConfig = config.getRootLogger();
-            rootLoggerConfig.addAppender(stdoutAppender, org.apache.logging.log4j.Level.DEBUG, null);
+            rootLoggerConfig.addAppender(stdoutAppender, org.apache.logging.log4j.Level.TRACE, null);
             rootLoggerConfig.addAppender(stderrAppender, org.apache.logging.log4j.Level.WARN, null);
 
-            // If not running in cloud, also attach a highlighted console and the system rolling file logger
+            // One console pair only: highlighting is a layout, not a second destination.
             if (!isCloud) {
-                org.apache.logging.log4j.core.Layout<?> highlightLayout = buildConsoleLayout(ConsoleLayoutOption.HIGHLIGHT, config);
-
-                ConsoleAppender stdoutHighlight = ConsoleAppender.newBuilder()
-                        .setName("StdoutHighlight")
-                        .setTarget(ConsoleAppender.Target.SYSTEM_OUT)
-                        .setLayout(highlightLayout)
-                        .setFilter(LevelRangeFilter.createFilter(Level.INFO, Level.DEBUG, Filter.Result.ACCEPT, Filter.Result.DENY))
-                        .build();
-                stdoutHighlight.start();
-                config.addAppender(stdoutHighlight);
-                rootLoggerConfig.addAppender(stdoutHighlight, org.apache.logging.log4j.Level.DEBUG, null);
-
-                ConsoleAppender stderrHighlight = ConsoleAppender.newBuilder()
-                        .setName("StderrHighlight")
-                        .setTarget(ConsoleAppender.Target.SYSTEM_ERR)
-                        .setLayout(highlightLayout)
-                        .setFilter(LevelRangeFilter.createFilter(Level.FATAL, Level.WARN, Filter.Result.ACCEPT, Filter.Result.DENY))
-                        .build();
-                stderrHighlight.start();
-                config.addAppender(stderrHighlight);
-                rootLoggerConfig.addAppender(stderrHighlight, org.apache.logging.log4j.Level.WARN, null);
-
-                // Attach rolling file appender (system logger)
                 LogUtils.addFileRollingLogger("system", "");
             }
 
@@ -308,7 +287,7 @@ public class GuiceContext<J extends GuiceContext<J>> implements IGuiceContext {
                 .setName("Stdout")
                 .setTarget(ConsoleAppender.Target.SYSTEM_OUT)
                 .setLayout(layout)
-                .setFilter(LevelRangeFilter.createFilter(Level.INFO, Level.DEBUG, Filter.Result.ACCEPT, Filter.Result.DENY))
+                .setFilter(LevelRangeFilter.createFilter(Level.INFO, Level.TRACE, Filter.Result.ACCEPT, Filter.Result.DENY))
                 .build();
         stdoutAppender.start();
 
@@ -322,7 +301,7 @@ public class GuiceContext<J extends GuiceContext<J>> implements IGuiceContext {
 
         config.addAppender(stdoutAppender);
         config.addAppender(stderrAppender);
-        root.addAppender(stdoutAppender, org.apache.logging.log4j.Level.DEBUG, null);
+        root.addAppender(stdoutAppender, org.apache.logging.log4j.Level.TRACE, null);
         root.addAppender(stderrAppender, org.apache.logging.log4j.Level.WARN, null);
 
         context.updateLoggers();
@@ -482,9 +461,7 @@ public class GuiceContext<J extends GuiceContext<J>> implements IGuiceContext {
                 GuiceContext.buildingInjector = true;
                 LocalDateTime start = LocalDateTime.now();
                 log.info("🚀 Starting up Guice Context and initializing dependency injection framework");
-                GuiceContext
-                        .instance()
-                        .loadConfiguration();
+                StartupDiagnostics.measure("configuration", () -> { loadConfiguration(); return null; });
                 if (GuiceContext
                         .instance()
                         .getConfig()
@@ -492,19 +469,14 @@ public class GuiceContext<J extends GuiceContext<J>> implements IGuiceContext {
                         .instance()
                         .getConfig()
                         .isClasspathScanning()) {
-                    GuiceContext
-                            .instance()
-                            .loadScanner();
+                    StartupDiagnostics.measure("discovery", () -> { loadScanner(); return null; });
                 }
-                GuiceContext
-                        .instance()
-                        .loadPreStartups();
+                StartupDiagnostics.measure("pre-startup", () -> { loadPreStartups(); return null; });
 
                 List<com.google.inject.Module> cModules = new ArrayList<>(modules);
-                Set<? extends IGuiceModule> iGuiceModules = GuiceContext
-                        .instance()
-                        .loadIGuiceModules();
+                Set<? extends IGuiceModule> iGuiceModules = StartupDiagnostics.measure("guice-module-discovery", this::loadIGuiceModules);
                 cModules.addAll(iGuiceModules.stream().filter(IGuiceModule::enabled).toList());
+                if (StartupDiagnostics.enabled()) cModules.add(StartupDiagnostics.provisionModule());
 
                 //cModules.add(new GuiceInjectorModule());
                 log.debug("📋 Dependency injection modules prepared for initialization: {} modules", cModules.size());
@@ -513,7 +485,7 @@ public class GuiceContext<J extends GuiceContext<J>> implements IGuiceContext {
                 }
 
                 log.info("🔧 Creating Guice injector with {} modules", cModules.size());
-                GuiceContext.instance().injector = Guice.createInjector(cModules);
+                GuiceContext.instance().injector = StartupDiagnostics.measure("guice-create-injector", () -> Guice.createInjector(cModules));
                 log.debug("✅ Guice injector created successfully");
                 GuiceContext.buildingInjector = false;
                 GuiceContext.instance()
@@ -551,6 +523,10 @@ public class GuiceContext<J extends GuiceContext<J>> implements IGuiceContext {
         }
         GuiceContext.buildingInjector = false;
         return GuiceContext.instance().injector;
+    }
+
+    void writeStartupDiagnostics() {
+        StartupDiagnostics.write(injector, scanResult, IGuiceContext.registerModuleForScanning);
     }
 
     /**
@@ -610,6 +586,7 @@ public class GuiceContext<J extends GuiceContext<J>> implements IGuiceContext {
             GuiceContext.configured = false;
             GuiceContext.config.reset();
             IGuiceContext.getAllLoadedServices().clear();
+            IGuiceContext.scanRoots.clear();
 
             shutdownStopwatch.stop();
             log.info("🎉 Guice Context shutdown completed in {}ms",
@@ -646,6 +623,9 @@ public class GuiceContext<J extends GuiceContext<J>> implements IGuiceContext {
      */
 
     public ScanResult getScanResult() {
+        if (com.guicedee.client.utils.Discovery.mode().equals("spi")) {
+            throw new IllegalStateException("Raw ClassGraph discovery requested in SPI-only mode; migrate this consumer to Discovery or enable scan mode");
+        }
         if (scanResult == null) {
             loadScanner();
         }
@@ -704,11 +684,6 @@ public class GuiceContext<J extends GuiceContext<J>> implements IGuiceContext {
                 } catch (Exception e) {
                     log.error("❌ Failed to apply configurator '{}': {}", configuratorName, e.getMessage(), e);
                 }
-            }
-
-            // Performance warning for unrestricted scanning
-            if (!GuiceContext.config.isIncludeModuleAndJars()) {
-                log.warn("⚠️ Scanning is not restricted to modules and may incur a performance impact. Consider registering your module with GuiceContext.registerModule() to auto enable, or SPI IGuiceModule");
             }
 
             // Log final configuration
@@ -778,32 +753,38 @@ public class GuiceContext<J extends GuiceContext<J>> implements IGuiceContext {
      * Starts up Guice and the scanner
      */
     private void loadScanner() {
+        if (com.guicedee.client.utils.Discovery.mode().equals("spi")) return;
         if (scanner == null) {
             log.info("🚀 Initializing ClassGraph scanner for dependency discovery");
-            scanner = new ClassGraph().enableClasspath().enableNonSystemModules();
+            scanner = new ClassGraph();
             Stopwatch stopwatch = Stopwatch.createStarted();
             log.trace("📋 Loading classpath scanner configuration");
             loadConfiguration();
 
             // Configure the scanner with appropriate settings
             log.trace("🔧 Configuring scanner with inclusion/exclusion rules");
-            scanner = configureScanner(scanner);
+            scanner = StartupDiagnostics.measure("scan-configuration", () -> configureScanner(scanner));
 
             try {
                 // Start the actual scanning process
                 log.debug("🔍 Beginning classpath scan" + (async ? " with parallel processing" : ""));
                 if (async) {
-                    int processors = Runtime.getRuntime().availableProcessors();
+                    int processors = Integer.parseInt(getSystemPropertyOrEnvironment("GUICEDEE_SCAN_THREADS",
+                            Integer.toString(Runtime.getRuntime().availableProcessors())));
+                    if (processors < 1) throw new IllegalArgumentException("GUICEDEE_SCAN_THREADS must be positive");
                     log.debug("📊 Using {} processor threads for parallel scanning", processors);
-                    scanResult = scanner.scan(processors);
+                    scanResult = StartupDiagnostics.measure("classgraph-scan", () -> scanner.scan(processors));
                 } else {
-                    scanResult = scanner.scan();
+                    scanResult = StartupDiagnostics.measure("classgraph-scan", () -> scanner.scan());
                 }
 
                 // Log scan completion
                 stopwatch.stop();
                 long scanTime = stopwatch.elapsed(TimeUnit.MILLISECONDS);
                 log.info("✅ Classpath scan completed successfully in {}ms", scanTime);
+                log.debug("Discovery sources: {} modules, {} locations", scanResult.getModuleReferences().size(), scanResult.getClasspathURIs().size());
+                if (scanResult.getModuleReferences().isEmpty() && scanResult.getClasspathURIs().isEmpty())
+                    throw new IllegalStateException("No scan sources matched; check registered module names, application roots and exclusions");
                 if (log.isTraceEnabled()) {
                     log.trace("🔍 Scan details - Async: {}, Thread count: {}",
                             async, async ? Runtime.getRuntime().availableProcessors() : 1);
@@ -813,6 +794,7 @@ public class GuiceContext<J extends GuiceContext<J>> implements IGuiceContext {
                 stopwatch.reset();
                 stopwatch.start();
                 log.debug("📋 Processing file-based resources from scan results");
+                long resourceProcessingStarted = StartupDiagnostics.begin();
 
                 Map<String, ResourceList.ByteArrayConsumer> fileScans = quickScanFiles();
                 int resourceCount = 0;
@@ -841,6 +823,7 @@ public class GuiceContext<J extends GuiceContext<J>> implements IGuiceContext {
                 }
 
                 stopwatch.stop();
+                StartupDiagnostics.end("scan-resource-processing", resourceProcessingStarted, true);
                 log.debug("📊 Resource processing completed - Processed {} named resources and {} pattern-matched resources in {}ms",
                         resourceCount, patternCount, stopwatch.elapsed(TimeUnit.MILLISECONDS));
 
@@ -848,6 +831,7 @@ public class GuiceContext<J extends GuiceContext<J>> implements IGuiceContext {
                 log.error("❌ Failed to run scanner: {}", mpe.getMessage(), mpe);
                 log.debug("🔍 Scanner failure context - Async: {}, Config: {}",
                         async, GuiceContext.config.toString());
+                throw new IllegalStateException("Unable to complete application discovery", mpe);
             }
 
             if (log.isTraceEnabled()) {
@@ -867,6 +851,14 @@ public class GuiceContext<J extends GuiceContext<J>> implements IGuiceContext {
      */
     private ClassGraph configureScanner(ClassGraph graph) {
         log.trace("🔧 Beginning ClassGraph scanner configuration");
+        String scope = ScanScope.mode();
+        boolean bounded = config.isIncludeModuleAndJars() || scope.equals("application");
+        var includedModules = bounded ? Arrays.asList(getModulesInclusionsList()) : List.<String>of();
+        var includedJars = bounded ? Arrays.asList(getJarsInclusionList()) : List.<String>of();
+        graph = ScanScope.configure(graph, scope, config.isIncludeModuleAndJars(), includedModules, includedJars,
+                IGuiceContext.scanRoots, config.isExcludeParentModules());
+        log.debug("Scan scope: {}, registered modules: {}, roots: {}, JAR patterns: {}", scope, includedModules,
+                IGuiceContext.scanRoots.stream().map(Class::getName).toList(), includedJars);
         int configurationCount = 0;
         if (config.isAllowPaths()) {
             String[] paths = getPathsList();
@@ -886,38 +878,18 @@ public class GuiceContext<J extends GuiceContext<J>> implements IGuiceContext {
             }
         }
 
-        if (GuiceContext.config.isExcludeModulesAndJars()) {
-            if (getJavaVersion() < 9) {
-                String[] jarRejections = getJarsExclusionList();
-                if (jarRejections.length != 0) {
-                    graph = graph.rejectJars(jarRejections);
-                }
-            } else {
-                String[] modulesRejection = getModulesExclusionList();
-                if (modulesRejection.length != 0) {
-                    graph = graph.rejectModules(modulesRejection);
-                } else {
-                    graph = graph.ignoreParentModuleLayers();
-                }
-            }
+        // Classpath JARs can coexist with modules on every supported JDK.
+        if (config.isExcludeModulesAndJars()) {
+            String[] jars = getJarsExclusionList();
+            if (jars.length != 0) graph.rejectJars(jars);
+            String[] modules = getModulesExclusionList();
+            if (modules.length != 0) graph.rejectModules(modules);
         }
-
-        if (GuiceContext.config.isIncludeModuleAndJars()) {
-            if (getJavaVersion() < 9) {
-                String[] jarRejections = getJarsInclusionList();
-                log.trace("Accepted Jars for Scanning : {}", Arrays.toString(jarRejections));
-                if (jarRejections.length != 0) {
-                    graph = graph.acceptJars(jarRejections);
-                }
-            } else {
-                String[] modulesRejection = getModulesInclusionsList();
-                log.debug("Accepted Modules for Scanning : {}", Arrays.toString(modulesRejection));
-                if (modulesRejection.length != 0) {
-                    graph = graph.acceptModules(modulesRejection);
-                } else {
-                    graph = graph.ignoreParentModuleLayers();
-                }
-            }
+        // Explicit application boundary; absent means retain full discovery.
+        String scanPackages = getSystemPropertyOrEnvironment("GUICEDEE_SCAN_PACKAGES", "");
+        if (!scanPackages.isBlank()) {
+            graph.acceptPackages(Arrays.stream(scanPackages.split(","))
+                    .map(String::trim).filter(value -> !value.isEmpty()).toArray(String[]::new));
         }
 
         if (GuiceContext.config.isIncludePackages()) {
@@ -931,9 +903,6 @@ public class GuiceContext<J extends GuiceContext<J>> implements IGuiceContext {
             if (packages.length != 0) {
                 graph = graph.rejectPackages(packages);
             }
-        }
-        if (GuiceContext.config.isExcludeParentModules()) {
-            graph = graph.ignoreParentModuleLayers();
         }
         if (GuiceContext.config.isFieldInfo()) {
             graph = graph.enableClassInfo();
@@ -1236,6 +1205,7 @@ public class GuiceContext<J extends GuiceContext<J>> implements IGuiceContext {
     private Uni<Boolean> loadPostStartups() {
         log.debug("🚀 Initializing post-startup services");
         Stopwatch totalStopwatch = Stopwatch.createStarted();
+        long postStartupStarted = StartupDiagnostics.begin();
 
         io.vertx.core.Vertx vertx = IGuiceContext.get(io.vertx.core.Vertx.class);
         Set<IGuicePostStartup<?>> startupSet = loadPostStartupServices().stream()
@@ -1263,18 +1233,30 @@ public class GuiceContext<J extends GuiceContext<J>> implements IGuiceContext {
                                 startup.getClass().getSimpleName(), sortOrder);
                         IGuicePostStartup<?> instance = IGuiceContext.get(startup.getClass());
                         if (sortedStartups.add(instance)) {
-                            List<Uni<Boolean>> postLoadResults = instance.postLoad();
+                            List<Uni<Boolean>> postLoadResults = StartupDiagnostics.measure(
+                                    "post-hook-prepare:" + instance.getClass().getName(), instance::postLoad);
                             if (postLoadResults != null) {
                                 for (Uni<Boolean> postLoadResult : postLoadResults) {
-                                    Uni<Boolean> onContext = Uni.createFrom().<Boolean>emitter(em ->
-                                            vertx.runOnContext(v -> {
+                                    Uni<Boolean> onContext = Uni.createFrom().<Boolean>emitter(em -> {
+                                        long hookStarted = StartupDiagnostics.begin();
+                                        vertx.runOnContext(v -> {
                                                 try {
                                                     postLoadResult
                                                             .invoke(a -> log.trace("✅ Completed postload : " + startup.getClass().getCanonicalName()))
                                                             .onItem().transform(a -> true)
-                                                            .subscribe().with(em::complete, em::fail);
-                                                } catch (Throwable failure) { em.fail(failure); }
-                                            })
+                                                            .subscribe().with(result -> {
+                                                                StartupDiagnostics.end("post-hook-complete:" + startup.getClass().getName(), hookStarted, true);
+                                                                em.complete(result);
+                                                            }, failure -> {
+                                                                StartupDiagnostics.end("post-hook-complete:" + startup.getClass().getName(), hookStarted, false);
+                                                                em.fail(failure);
+                                                            });
+                                                } catch (Throwable failure) {
+                                                    StartupDiagnostics.end("post-hook-complete:" + startup.getClass().getName(), hookStarted, false);
+                                                    em.fail(failure);
+                                                }
+                                            });
+                                    }
                                     );
                                     startupsInGroup.add(onContext);
                                 }
@@ -1293,9 +1275,13 @@ public class GuiceContext<J extends GuiceContext<J>> implements IGuiceContext {
                 .replaceWith(true)
                 .onItem().invoke(ignored -> {
                     if (shutdownStarted.get()) throw new IllegalStateException("Guice context is stopping");
+                    StartupDiagnostics.end("post-startup", postStartupStarted, true);
                     loadingFinished.complete(null);
                 })
-                .onFailure().invoke(loadingFinished::completeExceptionally)
+                .onFailure().invoke(failure -> {
+                    StartupDiagnostics.end("post-startup", postStartupStarted, false);
+                    loadingFinished.completeExceptionally(failure);
+                })
                 .eventually(() -> {
                     totalStopwatch.stop();
                     log.info("🎉 Post-startup initialization setup completed in {}ms",
@@ -1441,11 +1427,14 @@ public class GuiceContext<J extends GuiceContext<J>> implements IGuiceContext {
                 log.debug("🚀 Starting pre-startup service [{}] with priority [{}]", serviceName, key);
 
                 try {
-                    List<Future<Boolean>> serviceFutures = iGuicePreStartup.onStartup();
+                    long hookStarted = StartupDiagnostics.begin();
+                    List<Future<Boolean>> serviceFutures = StartupDiagnostics.measure(
+                            "pre-hook-prepare:" + iGuicePreStartup.getClass().getName(), iGuicePreStartup::onStartup);
                     // Remember each future's source service and attach completion logging
                     for (Future<Boolean> f : serviceFutures) {
                         futureServiceNames.put(f, serviceName);
                         f.onComplete(ar -> {
+                            StartupDiagnostics.end("pre-hook-complete:" + iGuicePreStartup.getClass().getName(), hookStarted, ar.succeeded());
                             if (ar.succeeded()) {
                                 log.debug("✅ Pre-startup future for service [{}] completed successfully", serviceName);
                             } else {

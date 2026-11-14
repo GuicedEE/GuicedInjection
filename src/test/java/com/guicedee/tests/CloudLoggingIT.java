@@ -13,15 +13,13 @@ class CloudLoggingIT {
     @TempDir Path temporary;
 
     @Test
-    void packagedInjectStartsCloudJsonLoggingWithoutJackson2() throws Exception {
+    void packagedInjectStartsCloudJsonLoggingWithoutJackson() throws Exception {
         Path packaged = Path.of(Environment.getSystemPropertyOrEnvironment("inject.packaged.jar", null)).toAbsolutePath();
         assertTrue(Files.isRegularFile(packaged), "Package Inject before running this regression test");
         Path classes = Path.of("target/classes").toAbsolutePath().normalize();
         var modules = new ArrayList<String>();
         for (String entry : Environment.getSystemPropertyOrEnvironment("jdk.module.path", "").split(File.pathSeparator)) {
             Path path = Path.of(entry).toAbsolutePath().normalize();
-            String name = path.getFileName().toString();
-            if (name.startsWith("jackson-core-2.") || name.startsWith("jackson-databind-2.")) continue;
             modules.add(path.equals(classes) ? packaged.toString() : entry);
         }
         assertTrue(modules.contains(packaged.toString()), "The child must test the packaged artifact");

@@ -1,0 +1,3 @@
+com.guicedee.tests.StartupReadinessHooks$Global
+com.guicedee.tests.discovery.DiscoveryLifecycleProbe$FirstStartup
+com.guicedee.tests.discovery.DiscoveryLifecycleProbe$SecondStartup

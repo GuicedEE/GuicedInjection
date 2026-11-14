@@ -13,6 +13,8 @@ This is the library you add to your application — it wires together the [Clien
 
 Built on [Google Guice](https://github.com/google/guice) · JPMS module `com.guicedee.guicedinjection` · Java 25+
 
+JSON is opt-in: core has no Jackson runtime dependency. Add `com.guicedee.modules.representations:json-representation` to activate its providers through SPI. See [activation and migration](../client/JSON_OPT_IN.md), including the relocated `ObjectBinderKeys` API.
+
 ## 📦 Installation
 
 ```xml
@@ -112,9 +114,9 @@ Logger auditLog = LogUtils.getSpecificRollingLogger(
 
 > When the `CLOUD` environment variable is set, all layouts automatically switch to compact JSON for log aggregator ingestion.
 
-Cloud JSON uses Log4j JSON Template Layout (`JsonLayout.json`), without Jackson 2 core/databind.
+Cloud JSON uses Log4j JSON Template Layout (`JsonLayout.json`), without Jackson.
 The shared client dependency supplies the template layout module. `mvn verify` runs a fresh-JVM
-regression against the packaged Inject JAR with `CLOUD=true` and Jackson 2 absent, checking
+regression against the packaged Inject JAR with `CLOUD=true` and Jackson 2 and 3 absent, checking
 startup plus INFO/WARN JSON output and exception serialization.
 
 ## ⚙️ Job Service
@@ -136,7 +138,9 @@ All pools are shut down automatically via `IGuicePreDestroy` when the context te
 
 ## 🔍 Classpath Scanner Configuration
 
-`GuiceContext` uses [ClassGraph 6.0.0](https://github.com/classgraph/classgraph/releases/tag/classgraph-6.0.0), requiring Java 25 or newer.
+`GuiceContext` uses [ClassGraph 6.0.2](https://github.com/classgraph/classgraph/releases/tag/classgraph-6.0.2), requiring Java 25 or newer. See [application scan boundaries and module layers](SCAN_SCOPE.md) for exact source selection, executing-module mode and compatibility overrides.
+
+Core/Vert.x applications can opt into `GUICEDEE_DISCOVERY_MODE=spi` with complete `IGuiceDiscovery` registrations from `client`. This bypasses ClassGraph even when a legacy configurator enables scan flags. Scanning remains the compatibility default; raw scan consumers must be adapted before opting in. See `client/SPI_DISCOVERY.md` in the sibling module and [the measured comparison](benchmarks/SPI_DISCOVERY_RESULTS.md).
 The scanner explicitly enables the classpath and non-system modules. Metadata collection remains controlled by `GuiceConfig`;
 visibility options also enable the metadata they require. Package configuration reads directly declared annotations, while
 implementation and subclass discovery uses the transitive `getAll...` queries.
@@ -245,7 +249,6 @@ flowchart LR
     com_guicedee_guicedinjection["com.guicedee.guicedinjection"]
     com_guicedee_guicedinjection --> com_guicedee_client["com.guicedee.client<br/>SPI contracts"]
     com_guicedee_guicedinjection --> com_guicedee_vertx["com.guicedee.vertx<br/>Vert.x integration"]
-    com_guicedee_guicedinjection --> io_smallrye_config_core["io.smallrye.config.core<br/>MicroProfile Config"]
     com_guicedee_guicedinjection --> org_apache_commons_lang3["org.apache.commons.lang3"]
 ```
 
@@ -253,9 +256,11 @@ flowchart LR
 
 Module name: **`com.guicedee.guicedinjection`**
 
-The module declares `uses` for every scanner and lifecycle SPI, and provides default implementations for module/jar exclusions, the Guice context provider, and JRT URL handling.
+The module declares `uses` for every scanner and lifecycle SPI, and provides default implementations for module/jar exclusions, the Guice context provider, and JRT URL handling. Audited infrastructure exclusions are enabled by default; see [scan exclusions and overrides](SCAN_EXCLUSIONS.md).
 
 In non-JPMS environments, `META-INF/services` discovery still works.
+
+MicroProfile Config is opt-in: core does not depend on `config-core`, SmallRye Config or the MicroProfile Config API. Applications that need it add `com.guicedee.microprofile:config` (JPMS: `requires com.guicedee.microprofile.config;`). That integration supplies its own configurator, pre-startup and Guice module through the existing client SPIs. Core's lightweight `Environment` resolver remains available without it.
 
 ## 🤝 Contributing
 

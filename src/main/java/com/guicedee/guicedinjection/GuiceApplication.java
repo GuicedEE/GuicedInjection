@@ -21,6 +21,7 @@ public final class GuiceApplication {
      */
     public static void run(Runnable preparation) {
         Objects.requireNonNull(preparation);
+        long applicationStarted = StartupDiagnostics.begin();
         var context = new AtomicReference<IGuiceContext>();
         var phase = new AtomicReference<>("deadline configuration");
         Thread startup = null;
@@ -34,10 +35,10 @@ public final class GuiceApplication {
             startup = Thread.ofPlatform().daemon(false).name("guicedee-application-startup").start(() -> {
                 try {
                     phase.set("context discovery");
-                    var active = IGuiceContext.instance();
+                    var active = StartupDiagnostics.measure("context-discovery", IGuiceContext::instance);
                     context.set(active);
                     phase.set("application preparation");
-                    preparation.run();
+                    StartupDiagnostics.measure("application-preparation", () -> { preparation.run(); return null; });
                     phase.set("injector initialization");
                     active.inject();
                     phase.set("asynchronous startup");
@@ -50,6 +51,8 @@ public final class GuiceApplication {
                 }
             });
             ready.get(startupSeconds, TimeUnit.SECONDS);
+            StartupDiagnostics.end("application-startup", applicationStarted, true);
+            if (context.get() instanceof GuiceContext active) active.writeStartupDiagnostics();
             return;
         } catch (InterruptedException cancelled) {
             interrupted = true;
@@ -59,6 +62,8 @@ public final class GuiceApplication {
         } catch (Throwable failed) {
             // Retain the fixed phase without repeating configuration values or raw causes.
         }
+        StartupDiagnostics.end("application-startup", applicationStarted, false);
+        if (context.get() instanceof GuiceContext active) active.writeStartupDiagnostics();
 
         // A stuck cleanup hook or JVM shutdown hook must not leave a failed process serving traffic.
         final int cleanupBudget = cleanupSeconds;

@@ -1,4 +1,13 @@
 module guice.injection.tests {
+    requires java.compiler;
+    provides com.guicedee.client.services.IGuiceDiscovery with com.guicedee.tests.discovery.DiscoveryLifecycleProbe.Index;
+    provides com.guicedee.vertx.spi.VerticleStartup with
+            com.guicedee.tests.StartupReadinessHooks.Global,
+            com.guicedee.tests.discovery.DiscoveryLifecycleProbe.FirstStartup,
+            com.guicedee.tests.discovery.DiscoveryLifecycleProbe.SecondStartup;
+    opens com.guicedee.tests.discovery to com.google.guice, com.guicedee.vertx;
+    uses com.guicedee.client.services.config.IGuiceScanJarExclusions;
+    uses com.guicedee.client.services.config.IGuiceScanModuleExclusions;
 	requires transitive com.guicedee.guicedinjection;
 	
 	requires static lombok;

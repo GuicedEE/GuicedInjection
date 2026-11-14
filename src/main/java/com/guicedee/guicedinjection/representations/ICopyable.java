@@ -1,10 +1,5 @@
 package com.guicedee.guicedinjection.representations;
 
-import tools.jackson.core.JacksonException;
-import tools.jackson.databind.*;
-import com.google.inject.Key;
-import com.google.inject.name.Names;
-import com.guicedee.client.*;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
@@ -78,20 +73,18 @@ public interface ICopyable<J>
 	}
 
 	/**
-	 * Performs a deep update based on Jackson serialization rules.
+	 * Performs a deep update using the installed JSON representation.
 	 *
 	 * @param source the source object to copy from
 	 * @return {@code this} instance, for chaining
 	 */
 	default J updateFrom(Object source)
 	{
-		ObjectMapper om = IGuiceContext.get(Key.get(ObjectMapper.class, Names.named("Default")));
+		var json = com.guicedee.client.utils.JsonRepresentation.require();
 		try
 		{
-			String jsonFromSource = om.writeValueAsString(source);
-			ObjectReader objectReader = om.readerForUpdating(this);
-			objectReader.readValue(jsonFromSource);
-		} catch (JacksonException e)
+			json.update(this, source);
+		} catch (RuntimeException e)
 		{
 			log.error("Cannot write or read source/destination", e);
 		}

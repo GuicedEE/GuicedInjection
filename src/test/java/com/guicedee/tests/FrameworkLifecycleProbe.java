@@ -17,6 +17,18 @@ public final class FrameworkLifecycleProbe {
     static boolean resourceClosed;
     public static void main(String[] args) throws Exception {
         mode=args[0];
+        if (mode.equals("registered-discovery")) {
+            var context = GuiceContext.instance();
+            context.getConfig().setServiceLoadWithClassPath(true);
+            var providers = context.loadJarRejectScanners();
+            var expected = ServiceLoader.load(com.guicedee.client.services.config.IGuiceScanJarExclusions.class)
+                    .stream().map(ServiceLoader.Provider::type).collect(java.util.stream.Collectors.toSet());
+            var actual = providers.stream().map(Object::getClass).collect(java.util.stream.Collectors.toSet());
+            if (!actual.equals(expected)) throw new AssertionError("Registered providers changed");
+            if (context.getScanner() != null) throw new AssertionError("Registered providers triggered a premature scan");
+            System.out.println("PROBE_OK " + mode);
+            return;
+        }
         Class.forName("com.guicedee.client.scopes.CallScoper");var vertx=Vertx.vertx().exceptionHandler(Throwable::printStackTrace);var context=GuiceContext.instance();
         IGuiceContext.contexts.put("default",context);
         context.getConfig().setClasspathScanning(false).setServiceLoadWithClassPath(false);

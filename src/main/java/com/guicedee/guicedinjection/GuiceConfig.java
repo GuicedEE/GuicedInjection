@@ -66,7 +66,7 @@ public class GuiceConfig<J extends GuiceConfig<J>> implements IGuiceConfig<J>
 	/**
 	 * Excludes modules and jars from scanning - may and may not make it faster depending on your pc
 	 */
-	private boolean excludeModulesAndJars;
+	private boolean excludeModulesAndJars = true;
 	/**
 	 * Include module/jars from being loaded - uses ModuleInclusions for jdk9 and JarInclusions for jdk8
 	 */
@@ -101,7 +101,7 @@ public class GuiceConfig<J extends GuiceConfig<J>> implements IGuiceConfig<J>
 	}
 
 	/**
-	 * Resets all configuration flags back to their default values ({@code false}).
+	 * Resets configuration flags to their defaults (safe module/JAR exclusions enabled).
 	 * Used during {@link GuiceContext#destroy()} to ensure a clean slate for re-initialization.
 	 *
 	 * @return this config for chaining
@@ -121,7 +121,7 @@ public class GuiceConfig<J extends GuiceConfig<J>> implements IGuiceConfig<J>
 		this.verbose = false;
 		this.pathScanning = false;
 		this.classpathScanning = false;
-		this.excludeModulesAndJars = false;
+		this.excludeModulesAndJars = true;
 		this.includeModuleAndJars = false;
 		this.excludePackages = false;
 		this.excludePaths = false;
@@ -153,6 +153,7 @@ public class GuiceConfig<J extends GuiceConfig<J>> implements IGuiceConfig<J>
 	public @org.jspecify.annotations.NonNull J setServiceLoadWithClassPath(boolean serviceLoadWithClassPath)
 	{
 		this.serviceLoadWithClassPath = serviceLoadWithClassPath;
+		if (!serviceLoadWithClassPath) return (J) this;
 		setClasspathScanning(true);
 		setAnnotationScanning(true);
 		setFieldScanning(true);

@@ -7,10 +7,11 @@ import org.apache.logging.log4j.core.LoggerContext;
 /** Fresh process: GuiceContext's static initializer must select JSON from the actual CLOUD environment. */
 public final class CloudLoggingProbe {
     public static void main(String[] args) throws Exception {
-        try {
-            Class.forName("com.fasterxml.jackson.databind.ser.FilterProvider");
-            throw new AssertionError("Jackson 2 must be absent from this regression test");
-        } catch (ClassNotFoundException expected) { }
+        for (String optional : java.util.List.of("com.fasterxml.jackson.databind.ser.FilterProvider",
+                "com.fasterxml.jackson.core.JsonFactory", "tools.jackson.databind.ObjectMapper", "tools.jackson.core.JsonFactory")) {
+            try { Class.forName(optional); throw new AssertionError("Jackson must be absent: " + optional); }
+            catch (ClassNotFoundException expected) { }
+        }
         Class.forName(GuiceContext.class.getName());
         String source = GuiceContext.class.getProtectionDomain().getCodeSource().getLocation().toString();
         if (!java.nio.file.Path.of(java.net.URI.create(source)).toAbsolutePath().normalize()

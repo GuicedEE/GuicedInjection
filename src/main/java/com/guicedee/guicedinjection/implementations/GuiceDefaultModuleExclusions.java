@@ -1,290 +1,89 @@
 package com.guicedee.guicedinjection.implementations;
 
+import com.guicedee.client.Environment;
 import com.guicedee.client.services.config.IGuiceScanJarExclusions;
 import com.guicedee.client.services.config.IGuiceScanModuleExclusions;
-
-import java.util.HashSet;
+import java.util.Arrays;
+import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Set;
 
 /**
- * Default module and jar exclusion lists used to trim classpath scanning.
+ * Infrastructure engines that do not supply application discovery metadata.
+ * Annotation APIs, GuicedEE modules, persistence, REST and extension libraries remain scanned.
+ * Exclusion affects ClassGraph only, not class loading or Java ServiceLoader.
  */
-public class GuiceDefaultModuleExclusions
-		implements IGuiceScanModuleExclusions<GuiceDefaultModuleExclusions>, IGuiceScanJarExclusions<GuiceDefaultModuleExclusions>
-{
-	/**
-	 * Returns the default module names to exclude from scanning.
-	 *
-	 * @return a set of module names to exclude
-	 */
-	@Override
-	public 
-	Set<String> excludeModules()
-	{
-		Set<String> strings = new HashSet<>();
-		strings.add("aopalliance");
-		strings.add("btm");
-		strings.add("cache.annotations.ri.guice");
-		strings.add("cache.api");
-		strings.add("com.fasterxml.jackson.annotation");
-		strings.add("tools.jackson.core");
-		strings.add("tools.jackson.databind");
-		strings.add("com.fasterxml.jackson.datatype.jdk8");
-		strings.add("com.google.common");
-		strings.add("com.google.guice");
-		strings.add("com.google.guice.extensions.persist");
-		strings.add("com.google.guice.extensions.servlet");
-		strings.add("com.guicedee.guicedhazelcast");
-		strings.add("com.guicedee.guicedinjection");
-		strings.add("com.guicedee.guicedpersistence");
-		strings.add("com.guicedee.guicedservlets");
-		strings.add("com.guicedee.guicedservlets.requestscoped");
-		strings.add("com.guicedee.logmaster");
-		strings.add("com.guicedee.undertow");
-		strings.add("com.guicedee.websockets");
-		strings.add("com.guicedee.guicedpersistence.wildfly");
-		strings.add("dom4j");
-		strings.add("hazelcast.all");
-		strings.add("io.github.classgraph");
-		strings.add("io.github.classgraph.classpath");
-		strings.add("io.github.classgraph.vfs");
-		strings.add("io.github.classgraph.base");
-		strings.add("io.undertow.parser.generator");
-		strings.add("jakarta.activation");
-		strings.add("jandex");
-		strings.add("java.annotation");
-		strings.add("java.compiler");
-		strings.add("java.desktop");
-		strings.add("java.json");
-		strings.add("java.logging");
-		strings.add("java.naming");
-		strings.add("java.managment");
-		strings.add("jdk.compiler");
-		strings.add("jdk.javadoc");
-		strings.add("java.persistence");
-		strings.add("java.sql");
-		strings.add("java.transaction");
-		strings.add("java.validation");
-		strings.add("java.ws.rs");
-		strings.add("java.xml");
-		strings.add("java.xml.bind");
-		strings.add("java.xml.crypto");
-		strings.add("java.xml.soap");
-		strings.add("java.xml.ws");
-		strings.add("javassist");
-		strings.add("jakarta.el");
-		strings.add("jakarta.faces");
-		strings.add("jakarta.inject");
-		strings.add("jakarta.servlet.api");
-		strings.add("jakarta.websocket.api");
-		strings.add("jboss.logging");
-		strings.add("net.bytebuddy");
-		strings.add("org.apache.commons.codec");
-		strings.add("org.apache.commons.beanutils");
-		strings.add("org.apache.commons.collections4");
-		strings.add("org.apache.commons.compress");
-		strings.add("org.apache.commons.io");
-		strings.add("org.apache.commons.lang3");
-		strings.add("org.apache.commons.logging");
-		strings.add("org.apache.commons.math3");
-		strings.add("org.apache.commons.text");
-		strings.add("org.apache.cxf");
-		strings.add("org.apache.poi");
-		strings.add("com.github.librepdf.openpdf");
-		strings.add("org.apache.poi.ooxml");
-		strings.add("org.apache.xmlbeans");
-		strings.add("org.hibernate.commons.annotations");
-		strings.add("org.hibernate.orm.core");
-		strings.add("org.hibernate.orm.jcache");
-		strings.add("org.hibernate.validator");
-		strings.add("org.jboss.logging");
-		strings.add("org.json");
-		strings.add("tm.bitronix.btm");
-		strings.add("undertow.core");
-		strings.add("undertow.servlet");
-		strings.add("undertow.websockets.jsr");
-		strings.add("xnio");
-		strings.add("xnio.api");
-		return strings;
-	}
+public class GuiceDefaultModuleExclusions implements
+        IGuiceScanModuleExclusions<GuiceDefaultModuleExclusions>,
+        IGuiceScanJarExclusions<GuiceDefaultModuleExclusions> {
+    private record Library(String module, String artifact) {}
+    private static final List<Library> LIBRARIES = List.of(
+            new Library("com.google.guice", "guice"),
+            new Library("com.google.common", "guava"),
+            new Library("com.google.common.util.concurrent.internal", "failureaccess"),
+            new Library("org.objectweb.asm", "asm"),
+            new Library("org.apache.commons.lang3", "commons-lang3"),
+            new Library("commons.math3", "commons-math3"),
+            new Library("org.apache.logging.log4j", "log4j-api"),
+            new Library("org.apache.logging.log4j.core", "log4j-core"),
+            new Library("org.apache.logging.log4j.jul", "log4j-jul"),
+            new Library("org.apache.logging.log4j.slf4j2.impl", "log4j-slf4j2-impl"),
+            new Library("org.apache.logging.log4j.layout.template.json", "log4j-layout-template-json"),
+            new Library("org.slf4j", "slf4j-api"),
+            new Library("io.github.classgraph", "classgraph"),
+            new Library("io.github.classgraph.classpath", "classgraph-classpath"),
+            new Library("io.github.classgraph.vfs", "classgraph-vfs"),
+            new Library("io.github.classgraph.base", "classgraph-base"),
+            new Library("tools.jackson.core", "jackson-core"),
+            new Library("tools.jackson.databind", "jackson-databind"),
+            new Library("io.vertx.core", "vertx-core"),
+            new Library("io.vertx.core.logging", "vertx-core-logging"),
+            new Library("io.netty.common", "netty-common"),
+            new Library("io.netty.buffer", "netty-buffer"),
+            new Library("io.netty.transport", "netty-transport"),
+            new Library("io.netty.handler", "netty-handler"),
+            new Library("io.netty.transport.unix.common", "netty-transport-native-unix-common"),
+            new Library("io.netty.codec", "netty-codec-base"),
+            new Library("io.netty.handler.proxy", "netty-handler-proxy"),
+            new Library("io.netty.codec.socks", "netty-codec-socks"),
+            new Library("io.netty.codec.http", "netty-codec-http"),
+            new Library("io.netty.codec.compression", "netty-codec-compression"),
+            new Library("io.netty.codec.http2", "netty-codec-http2"),
+            new Library("io.netty.codec.classes.quic", "netty-codec-classes-quic"),
+            new Library("io.netty.codec.http3", "netty-codec-http3"),
+            new Library("io.netty.resolver", "netty-resolver"),
+            new Library("io.netty.resolver.dns", "netty-resolver-dns"),
+            new Library("io.netty.codec.dns", "netty-codec-dns"),
+            new Library("io.netty.tcnative.classes.openssl", "netty-tcnative-classes"));
 
-	/**
-	 * Returns the default jar name patterns to exclude from scanning.
-	 *
-	 * @return a set of jar patterns to exclude
-	 */
-	@Override
-	public  Set<String> excludeJars() {
-		Set<String> strings = new HashSet<>();
-		strings.add("activation-*");
-		strings.add("adal4j-*");
-		strings.add("org.apache.cxf-*");
-		strings.add("amqp-client-*");
-		strings.add("animal-sniffer-annotations-*");
-		strings.add("antlr-*");
-		strings.add("aopalliance-*");
-		strings.add("aopalliance-core-*");
-		strings.add("aspose-words-*");
-		strings.add("avalon-framework-*");
-		strings.add("axis-*");
-		strings.add("axis-jaxrpc-*");
-		strings.add("azure-core-*");
-		strings.add("azure-keyvault-*");
-		strings.add("batik-all-*");
-		strings.add("bcmail-jdk14-*");
-		strings.add("bcpkix-jdk15on-*");
-		strings.add("bcprov-jdk14-*");
-		strings.add("bcprov-jdk15on-*");
-		strings.add("bcprov-jdk16-*");
-		strings.add("bctsp-jdk14-*");
-		strings.add("btm-*");
-		strings.add("byte-buddy-*");
-		strings.add("checker-qual-*");
-		strings.add("classgraph-*");
-		strings.add("classmate-*");
-		strings.add("commons-beanutils-*");
-		strings.add("commons-codec-*");
-		strings.add("commons-collections-*");
-		strings.add("commons-collections4-*");
-		strings.add("commons-digester-*");
-		strings.add("commons-fileupload-*");
-		strings.add("commons-io-*");
-		strings.add("commons-lang-*");
-		strings.add("commons-lang3-*");
-		strings.add("commons-logging-*");
-		strings.add("commons-text-*");
-		strings.add("core-*");
-		strings.add("curvesapi-*");
-		strings.add("dom4j-*");
-		strings.add("dozer-*");
-		strings.add("entity-assist-*");
-		strings.add("error_prone_annotations-*");
-		strings.add("failureaccess-*");
-		strings.add("FastInfoset-*");
-		strings.add("fontbox-*");
-		strings.add("fop-*");
-		strings.add("groovy-all-*");
-		strings.add("gson-*");
-		strings.add("guava-*");
-		strings.add("guice-*");
-		strings.add("h2-*");
-		strings.add("hibernate-commons-annotations-*");
-		strings.add("hibernate-core-*");
-		strings.add("hibernate-jpamodelgen-*");
-		strings.add("hibernate-validator-*");
-		strings.add("httpclient-*");
-		strings.add("httpcore-*");
-		strings.add("interceptor-api-*");
-		strings.add("istack-commons-runtime-*");
-		strings.add("itext-*");
-		strings.add("itextpdf-*");
-		strings.add("j2objc-annotations-*");
-		strings.add("jackson-annotations-*");
-		strings.add("jackson-core-*");
-		strings.add("jackson-core-asl-*");
-		strings.add("jackson-databind-*");
-		strings.add("jackson-datatype-datetime-*");
-		strings.add("jackson-datatype-jdk8-*");
-		strings.add("jackson-datatype-jsr310-*");
-		strings.add("jackson-jaxrs-*");
-		strings.add("jackson-mapper-asl-*");
-		strings.add("jackson-module-guice-*");
-		strings.add("jackson-module-parameter-names-*");
-		strings.add("jackson-xc-*");
-		strings.add("jai-imageio-core-*");
-		strings.add("jakarta.activation-*");
-		strings.add("jakarta.annotation-api-*");
-		strings.add("jakarta.el-*");
-		strings.add("jakarta.servlet-api-*");
-		strings.add("jakarta.servlet.jsp-api-*");
-		strings.add("jakarta.servlet.jsp.jstl-api-*");
-		strings.add("jakarta.validation-api-*");
-		strings.add("jakarta.websocket-api-*");
-		strings.add("jakarta.xml.bind-api-*");
-		strings.add("jandex-*");
-		strings.add("jasperreports-*");
-		strings.add("jasperreports-fonts-*");
-		strings.add("jasperreports-functions-*");
-		strings.add("jasperreports-javaflow-*");
-		strings.add("javaee-api-*");
-		strings.add("javaee-web-api-*");
-		strings.add("javase-*");
-		strings.add("javassist-*");
-		strings.add("jakarta.activation-*");
-		strings.add("jakarta.faces-*");
-		strings.add("jakarta.inject-*");
-		strings.add("jakarta.json-api-*");
-		strings.add("jakarta.mail-*");
-		strings.add("jakarta.mail-api-*");
-		strings.add("jakarta.persistence-api-*");
-		strings.add("jakarta.transaction-*");
-		strings.add("jakarta.transaction-api-*");
-		strings.add("jaxb-api-*");
-		strings.add("jaxb-impl-*");
-		strings.add("jaxb-runtime-*");
-		strings.add("jaxen-*");
-		strings.add("jboss-logging-*");
-		strings.add("jboss-logmanager-*");
-		strings.add("jcip-annotations-*");
-		strings.add("jcl-over-slf4j-*");
-		strings.add("jcommander-*");
-		strings.add("jersey-client-*");
-		strings.add("jersey-core-*");
-		strings.add("jersey-json-*");
-		strings.add("jersey-multipart-*");
-		strings.add("jettison-*");
-		strings.add("jfreechart-*");
-		strings.add("jna-*");
-		strings.add("joda-time-*");
-		strings.add("jPowerShell-*");
-		strings.add("jsch-*");
-		strings.add("jSensors-*");
-		strings.add("json-*");
-		strings.add("json-smart-*");
-		strings.add("jsoup-*");
-		strings.add("jsr305-*");
-		strings.add("jsr311-api-*");
-		strings.add("jt400-*");
-		strings.add("jtds-*");
-		strings.add("lang-tag-*");
-		strings.add("listenablefuture-9999.0-empty-to-avoid-conflict-with-guava-*");
-		strings.add("log4j-*");
-		strings.add("log4j-api-*");
-		strings.add("log4j-core-*");
-		strings.add("lombok-*");
-		strings.add("mapstruct-*");
-		strings.add("mchange-commons-java-*");
-		strings.add("mimepull-*");
-		strings.add("msgparser-*");
-		strings.add("mssql-jdbc-*");
-		strings.add("nimbus-jose-jwt-*");
-		strings.add("oauth2-oidc-sdk-*");
-		strings.add("pdfbox-*");
-		strings.add("poi-*");
-		strings.add("poi-ooxml-*");
-		strings.add("poi-ooxml-schemas-*");
-		strings.add("poi-scratchpad-*");
-		strings.add("slf4j-api-*");
-		strings.add("slf4j-log4j12-*");
-		strings.add("slf4j-simple-*");
-		strings.add("snmp4j-*");
-		strings.add("snmp4j-agent-*");
-		strings.add("stax-api-*");
-		strings.add("stax-ex-*");
-		strings.add("stax2-api-*");
-		strings.add("super-csv-*");
-		strings.add("txw2-*");
-		strings.add("ud-agent-service-*");
-		strings.add("ud-event-service-*");
-		strings.add("ud-security-service-*");
-		strings.add("validation-api-*");
-		strings.add("xercesImpl-*");
-		strings.add("xml-apis-*");
-		strings.add("xmlbeans-*");
-		strings.add("xmlgraphics-commons-*");
-		strings.add("xmlpull-*");
-		strings.add("xpp3_min-*");
-		strings.add("xstream-*");
-		return strings;
-	}
+    private static boolean enabled() {
+        return Boolean.parseBoolean(Environment.getSystemPropertyOrEnvironment("GUICEDEE_SCAN_DEFAULT_EXCLUSIONS", "true"));
+    }
+
+    private static Set<String> restored(String property) {
+        return new LinkedHashSet<>(Arrays.stream(Environment.getSystemPropertyOrEnvironment(property, "").split(","))
+                .map(String::trim).filter(value -> !value.isEmpty()).toList());
+    }
+
+    /** Exact module names. Reinclude by listing names in GUICEDEE_SCAN_INCLUDE_MODULES. */
+    @Override
+    public Set<String> excludeModules() {
+        Set<String> excluded = new LinkedHashSet<>();
+        if (enabled()) LIBRARIES.forEach(library -> excluded.add(library.module()));
+        excluded.removeAll(restored("GUICEDEE_SCAN_INCLUDE_MODULES"));
+        return excluded;
+    }
+
+    /** Versioned artifact patterns. Reinclude by artifact ID in GUICEDEE_SCAN_INCLUDE_ARTIFACTS. */
+    @Override
+    public Set<String> excludeJars() {
+        Set<String> excluded = new LinkedHashSet<>();
+        Set<String> included = restored("GUICEDEE_SCAN_INCLUDE_ARTIFACTS");
+        if (enabled()) LIBRARIES.stream().filter(library -> !included.contains(library.artifact()))
+                .forEach(library -> {
+                    // A numeric version prefix avoids swallowing sibling artifacts and application JARs.
+                    for (int digit = 0; digit <= 9; digit++) excluded.add(library.artifact() + "-" + digit + "*.jar");
+                });
+        return excluded;
+    }
 }

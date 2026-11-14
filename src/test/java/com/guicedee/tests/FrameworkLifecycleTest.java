@@ -10,6 +10,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class FrameworkLifecycleTest {
     @TempDir Path temporary;
+    @Test void registeredServiceLoadingDoesNotTriggerPrematureScan() throws Exception {probe("registered-discovery");}
     @Test void readinessWaitsAndShutdownRetainsTiedProvidersWithItsOwnPriority() throws Exception {probe("success");}
     @Test void asynchronousFailureRejectsReadiness() throws Exception {probe("failure");}
     @Test void moduleFailureRejectsReadiness() throws Exception {probe("module-failure");}
