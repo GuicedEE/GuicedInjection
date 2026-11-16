@@ -28,6 +28,12 @@ public class PsvmTest
 
 	@Test
 	public void testContextPropagation() throws Exception {
+		// Bootstrap before creating a Vert.x context so all ContextLocal keys exist.
+		// Separate lifecycle probes must not become this test's startup hooks.
+		IGuiceContext.getAllLoadedServices().put(
+				com.guicedee.client.services.lifecycle.IGuicePostStartup.class, java.util.Set.of());
+		IGuiceContext.getContext().inject();
+		GuiceContext.instance().getLoadingFinished().toCompletionStage().toCompletableFuture().get(5, TimeUnit.SECONDS);
 		Vertx vertx = Vertx.vertx();
 		CompletableFuture<Object> propagated = new CompletableFuture<>();
 		try {
@@ -54,6 +60,7 @@ public class PsvmTest
 			assertEquals("testValue", propagated.get(5, TimeUnit.SECONDS));
 		} finally {
 			vertx.close().toCompletionStage().toCompletableFuture().get(5, TimeUnit.SECONDS);
+			GuiceContext.instance().destroy();
 		}
 	}
 }

@@ -18,7 +18,10 @@ public class IGuiceConfigTest
 	@BeforeEach
 	public void setUp()
 	{
-		GuiceContext.instance().destroy();
+		// Surefire gives this class a fresh JVM. A destroyed context cannot restart.
+		// Lifecycle probes in this test module run in their own explicit harness.
+		IGuiceContext.getAllLoadedServices().put(
+				com.guicedee.client.services.lifecycle.IGuicePostStartup.class, java.util.Set.of());
 	}
 
 	@Test
