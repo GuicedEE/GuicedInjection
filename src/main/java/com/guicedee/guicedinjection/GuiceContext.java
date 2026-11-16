@@ -118,15 +118,11 @@ public class GuiceContext<J extends GuiceContext<J>> implements IGuiceContext {
                     Map.entry("org.apache.commons.beanutils", org.apache.logging.log4j.Level.ERROR)));
 
             // Determine desired default/root logging level from system properties or environment before applying
-            String lvl = getSystemPropertyOrEnvironment("guicedee.log.level",
-                    getSystemPropertyOrEnvironment("GUICEDEE_LOG_LEVEL",
-                            getSystemPropertyOrEnvironment("LOG_LEVEL", null)));
-            if (lvl == null) {
+            String lvl = getSystemPropertyOrEnvironment(java.util.List.of("guicedee.log.level", "GUICEDEE_LOG_LEVEL", "LOG_LEVEL"), null);
+            if (lvl.isBlank()) {
                 // Fallback toggles
-                String debugToggle = getSystemPropertyOrEnvironment("guicedee.debug",
-                        getSystemPropertyOrEnvironment("DEBUG", null));
-                String traceToggle = getSystemPropertyOrEnvironment("guicedee.trace",
-                        getSystemPropertyOrEnvironment("TRACE", null));
+                String debugToggle = getSystemPropertyOrEnvironment(java.util.List.of("guicedee.debug", "DEBUG"), null);
+                String traceToggle = getSystemPropertyOrEnvironment(java.util.List.of("guicedee.trace", "TRACE"), null);
                 if (traceToggle != null && traceToggle.equalsIgnoreCase("true")) {
                     defaultLogLevel = Level.TRACE;
                 } else if (debugToggle != null && debugToggle.equalsIgnoreCase("true")) {

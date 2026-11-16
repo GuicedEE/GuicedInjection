@@ -26,7 +26,8 @@ public class Log4JMembersInjector<T> implements MembersInjector<T> {
     Log4JMembersInjector(Field field) {
         this.field = field;
         this.injectLogger = field.getAnnotation(InjectLogger.class);
-        String logName = Strings.isNullOrEmpty(injectLogger.value()) ? field.getDeclaringClass().getCanonicalName() : injectLogger.value();
+        String configuredName = com.guicedee.client.Environment.resolveAnnotationValue(injectLogger.value());
+        String logName = Strings.isNullOrEmpty(configuredName) ? field.getDeclaringClass().getCanonicalName() : configuredName;
         this.logger = LogManager.getLogger(logName);
         field.setAccessible(true);
     }

@@ -14,6 +14,22 @@ import java.util.concurrent.atomic.AtomicReference;
 public final class GuiceApplication {
     private GuiceApplication() {}
 
+    /** Applies application annotation defaults before context discovery, then registers and starts it. */
+    public static void run(Class<?> applicationClass) {
+        run(applicationClass, () -> {});
+    }
+
+    /** As above, with additional preparation before injection. */
+    public static void run(Class<?> applicationClass, Runnable preparation) {
+        Objects.requireNonNull(applicationClass, "applicationClass");
+        Objects.requireNonNull(preparation, "preparation");
+        Environment.configureApplication(applicationClass);
+        run(() -> {
+            IGuiceContext.registerModule(applicationClass);
+            preparation.run();
+        });
+    }
+
     /**
      * Runs preparation and injection within GUICEDEE_STARTUP_TIMEOUT_SECONDS (default 300).
      * Failure has GUICEDEE_FAILED_STARTUP_CLEANUP_SECONDS (default 45) to stop the process,
