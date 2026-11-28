@@ -1,7 +1,7 @@
 # GuicedEE Inject
 
 [![Build](https://github.com/GuicedEE/GuicedInjection/actions/workflows/maven-publish.yml/badge.svg)](https://github.com/GuicedEE/GuicedInjection/actions/workflows/maven-publish.yml)
-[![Maven Central](https://img.shields.io/maven-central/v/com.guicedee/inject)](https://github.com/GuicedEE/GuicedInjection)
+[![Maven Central](https://img.shields.io/maven-central/v/guiced.net/inject)](https://github.com/GuicedEE/GuicedInjection)
 [![License](https://img.shields.io/badge/License-Apache%202.0-blue)](https://www.apache.org/licenses/LICENSE-2.0)
 
 ![Java 25+](https://img.shields.io/badge/Java-25%2B-green)
@@ -13,13 +13,13 @@ This is the library you add to your application — it wires together the [Clien
 
 Built on [Google Guice](https://github.com/google/guice) · JPMS module `com.guicedee.guicedinjection` · Java 25+
 
-JSON is opt-in: core has no Jackson runtime dependency. Add `com.guicedee.modules.representations:json-representation` to activate its providers through SPI. See [activation and migration](../client/JSON_OPT_IN.md), including the relocated `ObjectBinderKeys` API.
+JSON is opt-in: core has no Jackson runtime dependency. Add `guiced.net.representations:json-representation` to activate its providers through SPI. See [activation and migration](../client/JSON_OPT_IN.md), including the relocated `ObjectBinderKeys` API.
 
 ## 📦 Installation
 
 ```xml
 <dependency>
-  <groupId>com.guicedee</groupId>
+  <groupId>guiced.net</groupId>
   <artifactId>inject</artifactId>
 </dependency>
 ```
@@ -28,7 +28,7 @@ JSON is opt-in: core has no Jackson runtime dependency. Add `com.guicedee.module
 <summary>Gradle (Kotlin DSL)</summary>
 
 ```kotlin
-implementation("com.guicedee:inject:2.4.1")
+implementation("guiced.net:inject:2.6.0")
 ```
 </details>
 
@@ -260,7 +260,7 @@ The module declares `uses` for every scanner and lifecycle SPI, and provides def
 
 In non-JPMS environments, `META-INF/services` discovery still works.
 
-MicroProfile Config is opt-in: core does not depend on `config-core`, SmallRye Config or the MicroProfile Config API. Applications that need it add `com.guicedee.microprofile:config` (JPMS: `requires com.guicedee.microprofile.config;`). That integration supplies its own configurator, pre-startup and Guice module through the existing client SPIs. Core's lightweight `Environment` resolver remains available without it.
+MicroProfile Config is opt-in: core does not depend on `config-core`, SmallRye Config or the MicroProfile Config API. Applications that need it add `guiced.net:config` (JPMS: `requires com.guicedee.microprofile.config;`). That integration supplies its own configurator, pre-startup and Guice module through the existing client SPIs. Core's lightweight `Environment` resolver remains available without it.
 
 ## 🤝 Contributing
 
