@@ -172,6 +172,7 @@ public class GuiceContext<J extends GuiceContext<J>> implements IGuiceContext {
             LoggerConfig rootLoggerConfig = config.getRootLogger();
             rootLoggerConfig.addAppender(stdoutAppender, org.apache.logging.log4j.Level.TRACE, null);
             rootLoggerConfig.addAppender(stderrAppender, org.apache.logging.log4j.Level.WARN, null);
+            LogUtils.registerManagedConsole(config, stdoutAppender, stderrAppender);
 
             // One console pair only: highlighting is a layout, not a second destination.
             if (!isCloud) {
@@ -197,6 +198,7 @@ public class GuiceContext<J extends GuiceContext<J>> implements IGuiceContext {
                 newStdout.start();
                 config.addAppender(newStdout);
                 stdOut = newStdout;
+                stdoutAppender = newStdout;
             }
 
             org.apache.logging.log4j.core.Appender stdErr = config.getAppender("Stderr");
@@ -210,6 +212,7 @@ public class GuiceContext<J extends GuiceContext<J>> implements IGuiceContext {
                 newStderr.start();
                 config.addAppender(newStderr);
                 stdErr = newStderr;
+                stderrAppender = newStderr;
             }
 
             if (!rootLoggerConfig.getAppenders().containsKey("Stdout")) {
@@ -219,6 +222,7 @@ public class GuiceContext<J extends GuiceContext<J>> implements IGuiceContext {
                 rootLoggerConfig.addAppender(stdErr, org.apache.logging.log4j.Level.WARN, null);
             }
 
+            LogUtils.registerManagedConsole(config, stdoutAppender, stderrAppender);
             // Update the context with the modified configuration
             context.updateLoggers();
 
@@ -299,6 +303,7 @@ public class GuiceContext<J extends GuiceContext<J>> implements IGuiceContext {
         config.addAppender(stderrAppender);
         root.addAppender(stdoutAppender, org.apache.logging.log4j.Level.TRACE, null);
         root.addAppender(stderrAppender, org.apache.logging.log4j.Level.WARN, null);
+        LogUtils.registerManagedConsole(config, stdoutAppender, stderrAppender);
 
         context.updateLoggers();
     }

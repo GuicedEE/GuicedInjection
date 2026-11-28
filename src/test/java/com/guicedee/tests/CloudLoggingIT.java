@@ -13,6 +13,51 @@ class CloudLoggingIT {
     @TempDir Path temporary;
 
     @Test
+    void managedConsoleKeepsSeveritySplitAndIndependentAppender() throws Exception {
+        for (String mode : List.of("managed", "early", "reconfigured"))
+            checkConsole(mode, true, Set.of("TRACE", "DEBUG", "INFO"), Set.of("WARN", "ERROR", "FATAL"));
+        checkConsole("managed", false, Set.of("TRACE", "DEBUG", "INFO"), Set.of("WARN", "ERROR", "FATAL"));
+    }
+
+    @Test
+    void unmanagedConsoleKeepsItsFirstThresholdAndPartialPairDoesNotSuppressIt() throws Exception {
+        for (String mode : List.of("standalone", "lookalike"))
+            checkConsole(mode, true, Set.of("WARN", "ERROR", "FATAL"), Set.of());
+        checkConsole("partial", true, Set.of(), Set.of());
+    }
+
+    private void checkConsole(String mode, boolean cloud, Set<String> outLevels, Set<String> errLevels) throws Exception {
+        Path directory = Files.createDirectory(temporary.resolve(mode + "-" + cloud));
+        Path out = directory.resolve("stdout.log"), err = directory.resolve("stderr.log");
+        var builder = new ProcessBuilder(Path.of(Environment.getSystemPropertyOrEnvironment("java.home", null), "bin/java").toString(),
+                "--module-path", Environment.getSystemPropertyOrEnvironment("jdk.module.path", ""), "--add-modules", "ALL-MODULE-PATH",
+                "--module", "guice.injection.tests/" + ConsoleLoggingProbe.class.getName(), mode)
+                .directory(directory.toFile()).redirectOutput(out.toFile()).redirectError(err.toFile());
+        builder.environment().keySet().removeIf(key -> !Set.of("SYSTEMROOT", "WINDIR", "TEMP", "TMP").contains(key.toUpperCase(Locale.ROOT)));
+        builder.environment().put("CLOUD", Boolean.toString(cloud));
+        builder.environment().put("GUICEDEE_LOG_LEVEL", "TRACE");
+        var process = builder.start();
+        try {
+            assertTrue(process.waitFor(20, TimeUnit.SECONDS), "Console probe timed out: " + mode);
+            assertEquals(0, process.exitValue(), Files.readString(err));
+            assertMessages(out, outLevels);
+            assertMessages(err, errLevels);
+            Path file = directory.resolve("logs/system.log");
+            if (cloud) assertFalse(Files.exists(file));
+            else assertMessages(file, Set.of("DEBUG", "INFO", "WARN", "ERROR", "FATAL"));
+        } finally {
+            if (process.isAlive()) { process.destroyForcibly(); process.waitFor(5, TimeUnit.SECONDS); }
+        }
+    }
+
+    private static void assertMessages(Path output, Set<String> levels) throws Exception {
+        List<String> lines = Files.readAllLines(output);
+        for (String level : List.of("TRACE", "DEBUG", "INFO", "WARN", "ERROR", "FATAL"))
+            assertEquals(levels.contains(level) ? 1 : 0,
+                    lines.stream().filter(line -> line.contains("CONSOLE_PROBE_" + level)).count(), output + " " + level);
+    }
+
+    @Test
     void packagedInjectStartsCloudJsonLoggingWithoutJackson() throws Exception {
         Path packaged = Path.of(Environment.getSystemPropertyOrEnvironment("inject.packaged.jar", null)).toAbsolutePath();
         assertTrue(Files.isRegularFile(packaged), "Package Inject before running this regression test");

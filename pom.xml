@@ -25,9 +25,9 @@
         </license>
     </licenses>
     <scm>
-        <url>https://github.com/GuicedEE/Inject</url>
-        <connection>scm:git:https://github.com/GuicedEE/Inject.git</connection>
-        <developerConnection>scm:git:https://github.com/GuicedEE/Inject.git</developerConnection>
+        <url>https://github.com/GuicedEE/GuicedInjection</url>
+        <connection>scm:git:https://github.com/GuicedEE/GuicedInjection.git</connection>
+        <developerConnection>scm:git:https://github.com/GuicedEE/GuicedInjection.git</developerConnection>
     </scm>
     <developers>
         <developer>
