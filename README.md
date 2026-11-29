@@ -28,7 +28,7 @@ JSON is opt-in: core has no Jackson runtime dependency. Add `guiced.net.represen
 <summary>Gradle (Kotlin DSL)</summary>
 
 ```kotlin
-implementation("guiced.net:inject:2.6.0")
+implementation("guiced.net:inject:2.7.0-SNAPSHOT")
 ```
 </details>
 
