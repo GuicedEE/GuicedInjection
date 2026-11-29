@@ -11,7 +11,6 @@ on:
       - main
       - master
   pull_request:
-    types: [opened, synchronize, reopened, closed]
     branches:
       - main
       - master
@@ -25,7 +24,7 @@ permissions:
 
 jobs:
   verify:
-    if: ${{ github.event_name == 'pull_request' && github.event.action != 'closed' }}
+    if: ${{ github.event_name == 'pull_request' }}
     uses: GuicedEE/Workflows/.github/workflows/projects.yml@master
     with:
       baseDir: ''
@@ -35,15 +34,13 @@ jobs:
       skipDeploy: 'true'
     secrets: inherit
   deploy:
-    if: >-
-      github.event_name == 'push' ||
-      github.event_name == 'workflow_dispatch' ||
-      (github.event_name == 'pull_request' && github.event.action == 'closed' && github.event.pull_request.merged == true)
+    if: ${{ github.event_name == 'push' || github.event_name == 'workflow_dispatch' }}
     uses: GuicedEE/Workflows/.github/workflows/projects.yml@master
     with:
       baseDir: ''
       name: 'Guiced Injection'
       sonarProjectName: 'GuicedEE_GuicedInjection'
       sonarOrganization: 'guicedee'
+      snapshotOnly: ${{ github.event_name == 'push' }}
       publishToCentral: ${{inputs.centralRelease}}
     secrets: inherit
