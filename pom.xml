@@ -47,42 +47,42 @@
             <dependency>
                 <groupId>guiced.net</groupId>
                 <artifactId>fasterxml-bom</artifactId>
-                <version>${guicedee.version}</version>
+                <version>${guiced.version}</version>
                 <scope>import</scope>
                 <type>pom</type>
             </dependency>
             <dependency>
                 <groupId>guiced.net</groupId>
                 <artifactId>standalone-bom</artifactId>
-                <version>${guicedee.version}</version>
+                <version>${guiced.version}</version>
                 <scope>import</scope>
                 <type>pom</type>
             </dependency>
             <dependency>
                 <groupId>guiced.net</groupId>
                 <artifactId>jakarta-bom</artifactId>
-                <version>${guicedee.version}</version>
+                <version>${guiced.version}</version>
                 <scope>import</scope>
                 <type>pom</type>
             </dependency>
             <dependency>
                 <groupId>guiced.net</groupId>
                 <artifactId>google-bom</artifactId>
-                <version>${guicedee.version}</version>
+                <version>${guiced.version}</version>
                 <scope>import</scope>
                 <type>pom</type>
             </dependency>
             <dependency>
                 <groupId>guiced.net</groupId>
                 <artifactId>apache-bom</artifactId>
-                <version>${guicedee.version}</version>
+                <version>${guiced.version}</version>
                 <scope>import</scope>
                 <type>pom</type>
             </dependency>
             <dependency>
                 <groupId>guiced.net</groupId>
                 <artifactId>tests-bom</artifactId>
-                <version>${guicedee.version}</version>
+                <version>${guiced.version}</version>
                 <scope>import</scope>
                 <type>pom</type>
             </dependency>
