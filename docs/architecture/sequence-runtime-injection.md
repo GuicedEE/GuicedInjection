@@ -1,4 +1,4 @@
-GuicedEE Inject - Sequence: Runtime Injection Lifecycle
+Guiced Inject - Sequence: Runtime Injection Lifecycle
 
 ```mermaid
 sequenceDiagram

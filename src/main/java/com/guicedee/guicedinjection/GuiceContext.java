@@ -16,6 +16,8 @@
  */
 package com.guicedee.guicedinjection;
 
+import static com.guicedee.client.Environment.getSystemPropertyOrEnvironment;
+
 import com.google.common.base.Stopwatch;
 import com.google.inject.Guice;
 import com.google.inject.Injector;
@@ -24,7 +26,6 @@ import com.guicedee.client.services.*;
 import com.guicedee.client.services.config.*;
 import com.guicedee.client.services.lifecycle.*;
 import com.guicedee.client.utils.LogUtils;
-import com.guicedee.vertx.spi.VertXPreStartup;
 import io.github.classgraph.ClassGraph;
 import io.github.classgraph.ResourceList;
 import io.github.classgraph.ScanResult;
@@ -32,7 +33,14 @@ import io.smallrye.mutiny.Multi;
 import io.smallrye.mutiny.Uni;
 import io.vertx.core.CompositeFuture;
 import io.vertx.core.Future;
-import io.vertx.core.Promise;
+import java.time.LocalDateTime;
+import java.time.temporal.ChronoUnit;
+import java.util.*;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 import org.apache.logging.log4j.Level;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.core.Filter;
@@ -44,18 +52,6 @@ import org.apache.logging.log4j.core.config.Configurator;
 import org.apache.logging.log4j.core.config.LoggerConfig;
 import org.apache.logging.log4j.core.filter.LevelRangeFilter;
 import org.apache.logging.log4j.core.layout.PatternLayout;
-
-
-import java.time.LocalDateTime;
-import java.time.temporal.ChronoUnit;
-import java.util.*;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.TimeUnit;
-import java.util.concurrent.TimeoutException;
-import java.util.regex.Pattern;
-import java.util.stream.Collectors;
-
-import static com.guicedee.client.Environment.getSystemPropertyOrEnvironment;
 
 /**
  * Provides an interface for reflection and injection in one.
@@ -69,6 +65,18 @@ import static com.guicedee.client.Environment.getSystemPropertyOrEnvironment;
  */
 @SuppressWarnings("MissingClassJavaDoc")
 public class GuiceContext<J extends GuiceContext<J>> implements IGuiceContext {
+    /**
+     * This particular instance of the class
+     */
+    private static final GuiceContext<?> instance = new GuiceContext<>();
+    /**
+     * The configuration object
+     */
+    private static final GuiceConfig<?> config = new GuiceConfig<>();
+    /**
+     * The building injector
+     */
+    public static boolean buildingInjector = false;
     private static Logger log;
     /**
      * Default/root logging level used for the Log4j2 root logger. Can be overridden statically via
@@ -76,12 +84,17 @@ public class GuiceContext<J extends GuiceContext<J>> implements IGuiceContext {
      * before GuiceContext is initialized. Changing it at runtime will immediately update the root logger level.
      */
     private static volatile Level defaultLogLevel = Level.INFO;
+    /**
+     * If this context is configured
+     */
+    private static boolean configured;
 
     static {
         try {
             // Retrieve the existing configuration from Log4j2
             System.setProperty("java.util.logging.manager", "org.apache.logging.log4j.jul.LogManager");
-            System.setProperty("vertx.logger-delegate-factory-class-name", "io.vertx.core.logging.Log4j2LogDelegateFactory");
+            System.setProperty(
+                    "vertx.logger-delegate-factory-class-name", "io.vertx.core.logging.Log4j2LogDelegateFactory");
             LoggerContext context = (LoggerContext) LogManager.getContext(false); // Don't reinitialize
             Configuration config = context.getConfiguration();
 
@@ -104,7 +117,9 @@ public class GuiceContext<J extends GuiceContext<J>> implements IGuiceContext {
                     Map.entry("com.hazelcast", org.apache.logging.log4j.Level.INFO),
                     Map.entry("com.hazelcast.cache.impl ", org.apache.logging.log4j.Level.ERROR),
                     Map.entry("com.hazelcast.system.logo", org.apache.logging.log4j.Level.ERROR),
-                    Map.entry("com.hazelcast.internal.server.tcp.TcpServerConnection", org.apache.logging.log4j.Level.ERROR),
+                    Map.entry(
+                            "com.hazelcast.internal.server.tcp.TcpServerConnection",
+                            org.apache.logging.log4j.Level.ERROR),
                     Map.entry("io.netty", org.apache.logging.log4j.Level.ERROR),
                     Map.entry("com.mchange", org.apache.logging.log4j.Level.ERROR),
                     Map.entry("com.zandero", org.apache.logging.log4j.Level.ERROR),
@@ -118,7 +133,8 @@ public class GuiceContext<J extends GuiceContext<J>> implements IGuiceContext {
                     Map.entry("org.apache.commons.beanutils", org.apache.logging.log4j.Level.ERROR)));
 
             // Determine desired default/root logging level from system properties or environment before applying
-            String lvl = getSystemPropertyOrEnvironment(java.util.List.of("guicedee.log.level", "GUICEDEE_LOG_LEVEL", "LOG_LEVEL"), null);
+            String lvl = getSystemPropertyOrEnvironment(
+                    java.util.List.of("guicedee.log.level", "GUICEDEE_LOG_LEVEL", "LOG_LEVEL"), null);
             if (lvl.isBlank()) {
                 // Fallback toggles
                 String debugToggle = getSystemPropertyOrEnvironment(java.util.List.of("guicedee.debug", "DEBUG"), null);
@@ -151,7 +167,8 @@ public class GuiceContext<J extends GuiceContext<J>> implements IGuiceContext {
                     .setName("Stdout")
                     .setTarget(ConsoleAppender.Target.SYSTEM_OUT)
                     .setLayout((org.apache.logging.log4j.core.Layout<?>) layout)
-                    .setFilter(LevelRangeFilter.createFilter(Level.INFO, Level.TRACE, Filter.Result.ACCEPT, Filter.Result.DENY))
+                    .setFilter(LevelRangeFilter.createFilter(
+                            Level.INFO, Level.TRACE, Filter.Result.ACCEPT, Filter.Result.DENY))
                     .build();
             stdoutAppender.start();
 
@@ -160,7 +177,8 @@ public class GuiceContext<J extends GuiceContext<J>> implements IGuiceContext {
                     .setName("Stderr")
                     .setTarget(ConsoleAppender.Target.SYSTEM_ERR)
                     .setLayout((org.apache.logging.log4j.core.Layout<?>) layout)
-                    .setFilter(LevelRangeFilter.createFilter(Level.FATAL, Level.WARN, Filter.Result.ACCEPT, Filter.Result.DENY))
+                    .setFilter(LevelRangeFilter.createFilter(
+                            Level.FATAL, Level.WARN, Filter.Result.ACCEPT, Filter.Result.DENY))
                     .build();
             stderrAppender.start();
 
@@ -193,7 +211,8 @@ public class GuiceContext<J extends GuiceContext<J>> implements IGuiceContext {
                         .setName("Stdout")
                         .setTarget(ConsoleAppender.Target.SYSTEM_OUT)
                         .setLayout((org.apache.logging.log4j.core.Layout<?>) layout)
-                        .setFilter(LevelRangeFilter.createFilter(Level.INFO, Level.TRACE, Filter.Result.ACCEPT, Filter.Result.DENY))
+                        .setFilter(LevelRangeFilter.createFilter(
+                                Level.INFO, Level.TRACE, Filter.Result.ACCEPT, Filter.Result.DENY))
                         .build();
                 newStdout.start();
                 config.addAppender(newStdout);
@@ -207,7 +226,8 @@ public class GuiceContext<J extends GuiceContext<J>> implements IGuiceContext {
                         .setName("Stderr")
                         .setTarget(ConsoleAppender.Target.SYSTEM_ERR)
                         .setLayout((org.apache.logging.log4j.core.Layout<?>) layout)
-                        .setFilter(LevelRangeFilter.createFilter(Level.FATAL, Level.WARN, Filter.Result.ACCEPT, Filter.Result.DENY))
+                        .setFilter(LevelRangeFilter.createFilter(
+                                Level.FATAL, Level.WARN, Filter.Result.ACCEPT, Filter.Result.DENY))
                         .build();
                 newStderr.start();
                 config.addAppender(newStderr);
@@ -232,27 +252,31 @@ public class GuiceContext<J extends GuiceContext<J>> implements IGuiceContext {
         }
     }
 
+    private final CompletableFuture<Void> loadingFinished = new CompletableFuture<>();
+    private final java.util.concurrent.atomic.AtomicBoolean shutdownStarted =
+            new java.util.concurrent.atomic.AtomicBoolean();
+    private final CompletableFuture<Void> shutdownFinished = new CompletableFuture<>();
     /**
-     * Console layout options for the default console appenders.
+     * The physical injector for the JVM container
      */
-    public enum ConsoleLayoutOption {
-        /**
-         * The current layout
-         */
-        CURRENT,
-        /**
-         * Fixed layout
-         */
-        FIXED,
-        /**
-         * Highlighted layout
-         */
-        HIGHLIGHT,
-        /**
-         * JSON layout
-         */
-        JSON
-    }
+    private volatile Injector injector;
+    /**
+     * The actual scanner
+     */
+    private ClassGraph scanner;
+    /**
+     * The scan result built from everything - the core scanner.
+     */
+    private ScanResult scanResult;
+    /**
+     * If the scan should run async
+     */
+    private boolean async = true;
+    private volatile Thread shutdownOwner;
+    /**
+     * Creates a new Guice context. Not necessary
+     */
+    private GuiceContext() {}
 
     /**
      * Applies the given console layout option to the default console appenders (Stdout and Stderr).
@@ -287,7 +311,8 @@ public class GuiceContext<J extends GuiceContext<J>> implements IGuiceContext {
                 .setName("Stdout")
                 .setTarget(ConsoleAppender.Target.SYSTEM_OUT)
                 .setLayout(layout)
-                .setFilter(LevelRangeFilter.createFilter(Level.INFO, Level.TRACE, Filter.Result.ACCEPT, Filter.Result.DENY))
+                .setFilter(LevelRangeFilter.createFilter(
+                        Level.INFO, Level.TRACE, Filter.Result.ACCEPT, Filter.Result.DENY))
                 .build();
         stdoutAppender.start();
 
@@ -295,7 +320,8 @@ public class GuiceContext<J extends GuiceContext<J>> implements IGuiceContext {
                 .setName("Stderr")
                 .setTarget(ConsoleAppender.Target.SYSTEM_ERR)
                 .setLayout(layout)
-                .setFilter(LevelRangeFilter.createFilter(Level.FATAL, Level.WARN, Filter.Result.ACCEPT, Filter.Result.DENY))
+                .setFilter(LevelRangeFilter.createFilter(
+                        Level.FATAL, Level.WARN, Filter.Result.ACCEPT, Filter.Result.DENY))
                 .build();
         stderrAppender.start();
 
@@ -306,6 +332,15 @@ public class GuiceContext<J extends GuiceContext<J>> implements IGuiceContext {
         LogUtils.registerManagedConsole(config, stdoutAppender, stderrAppender);
 
         context.updateLoggers();
+    }
+
+    /**
+     * Returns the current configured default/root logging level.
+     *
+     * @return the active default/root Log4j2 level
+     */
+    public static Level getDefaultLogLevel() {
+        return defaultLogLevel;
     }
 
     /**
@@ -346,22 +381,14 @@ public class GuiceContext<J extends GuiceContext<J>> implements IGuiceContext {
     }
 
     /**
-     * Returns the current configured default/root logging level.
-     *
-     * @return the active default/root Log4j2 level
-     */
-    public static Level getDefaultLogLevel() {
-        return defaultLogLevel;
-    }
-
-    /**
      * Builds a Log4j2 console layout based on the given option.
      *
      * @param option the desired console layout option
      * @param config the Log4j2 configuration
      * @return the built layout
      */
-    private static org.apache.logging.log4j.core.Layout<?> buildConsoleLayout(ConsoleLayoutOption option, Configuration config) {
+    private static org.apache.logging.log4j.core.Layout<?> buildConsoleLayout(
+            ConsoleLayoutOption option, Configuration config) {
         switch (option) {
             case FIXED:
                 // Fixed-width fields (logger, thread, level) except the message
@@ -377,7 +404,8 @@ public class GuiceContext<J extends GuiceContext<J>> implements IGuiceContext {
                         .withDisableAnsi(false)
                         .withNoConsoleNoAnsi(true)
                         .withConfiguration(config)
-                        .withPattern("[%d{yyyy-MM-dd HH:mm:ss.SSS}] [%style{%-40.40c{1.}}{cyan}] [%style{%-20.20t}{magenta}] [%highlight{%-5level}] - %msg%n")
+                        .withPattern("[%d{yyyy-MM-dd HH:mm:ss.SSS}] [%style{%-40.40c{1.}}{cyan}]"
+                                + " [%style{%-20.20t}{magenta}] [%highlight{%-5level}] - %msg%n")
                         .build();
             case JSON:
                 // JSON formatted logs
@@ -394,48 +422,34 @@ public class GuiceContext<J extends GuiceContext<J>> implements IGuiceContext {
     }
 
     /**
-     * This particular instance of the class
+     * Returns the Java version as an int value.
+     *
+     * @return the Java version as an int value (8, 9, etc.)
+     * @since 12130
      */
-    private static final GuiceContext<?> instance = new GuiceContext<>();
-    /**
-     * The building injector
-     */
-    public static boolean buildingInjector = false;
-    /**
-     * The configuration object
-     */
-    private static final GuiceConfig<?> config = new GuiceConfig<>();
-    /**
-     * The physical injector for the JVM container
-     */
-    private volatile Injector injector;
-    /**
-     * The actual scanner
-     */
-    private ClassGraph scanner;
-    /**
-     * The scan result built from everything - the core scanner.
-     */
-    private ScanResult scanResult;
-    /**
-     * If the scan should run async
-     */
-    private boolean async = true;
-    /**
-     * If this context is configured
-     */
-    private static boolean configured;
-
-    private final CompletableFuture<Void> loadingFinished = new CompletableFuture<>();
-    private final java.util.concurrent.atomic.AtomicBoolean shutdownStarted = new java.util.concurrent.atomic.AtomicBoolean();
-    private final CompletableFuture<Void> shutdownFinished = new CompletableFuture<>();
-    private volatile Thread shutdownOwner;
+    private static int getJavaVersion() {
+        String version = getSystemPropertyOrEnvironment("java.version", "25");
+        if (version.startsWith("1.")) {
+            version = version.substring(2);
+        }
+        // Allow these formats:
+        // 1.8.0_72-ea
+        // 9-ea
+        // 9
+        // 9.0.1
+        int dotPos = version.indexOf('.');
+        int dashPos = version.indexOf('-');
+        String value = version.substring(0, dotPos > -1 ? dotPos : dashPos > -1 ? dashPos : version.length());
+        return Integer.parseInt(value);
+    }
 
     /**
-     * Creates a new Guice context. Not necessary
+     * Returns the actual context instance, provides access to methods existing a bit deeper
+     *
+     * @return The singleton instance of this
      */
-    private GuiceContext() {
-
+    public static GuiceContext<?> instance() {
+        return GuiceContext.instance;
     }
 
     /** Returns the already-created injector without starting application services. */
@@ -453,8 +467,11 @@ public class GuiceContext<J extends GuiceContext<J>> implements IGuiceContext {
         // recreate it after terminal cleanup has cleared its resources.
         if (shutdownStarted.get() && injector == null) throw new IllegalStateException("Guice context is stopped");
         if (GuiceContext.buildingInjector) {
-            log.error("💥 The injector is being called recursively during build. Place such actions in a IGuicePostStartup or use the IGuicePreStartup Service Loader.");
-            new IllegalStateException("The injector is being called recursively during build. Place such actions in a IGuicePostStartup or use the IGuicePreStartup Service Loader.").printStackTrace();
+            log.error("💥 The injector is being called recursively during build. Place such actions in a"
+                    + " IGuicePostStartup or use the IGuicePreStartup Service Loader.");
+            new IllegalStateException("The injector is being called recursively during build. Place such actions in a"
+                            + " IGuicePostStartup or use the IGuicePreStartup Service Loader.")
+                    .printStackTrace();
             System.exit(1);
         }
         if (GuiceContext.instance().injector == null) {
@@ -462,63 +479,78 @@ public class GuiceContext<J extends GuiceContext<J>> implements IGuiceContext {
                 GuiceContext.buildingInjector = true;
                 LocalDateTime start = LocalDateTime.now();
                 log.info("🚀 Starting up Guice Context and initializing dependency injection framework");
-                StartupDiagnostics.measure("configuration", () -> { loadConfiguration(); return null; });
-                if (GuiceContext
-                        .instance()
-                        .getConfig()
-                        .isPathScanning() || GuiceContext
-                        .instance()
-                        .getConfig()
-                        .isClasspathScanning()) {
-                    StartupDiagnostics.measure("discovery", () -> { loadScanner(); return null; });
+                StartupDiagnostics.measure("configuration", () -> {
+                    loadConfiguration();
+                    return null;
+                });
+                if (GuiceContext.instance().getConfig().isPathScanning()
+                        || GuiceContext.instance().getConfig().isClasspathScanning()) {
+                    StartupDiagnostics.measure("discovery", () -> {
+                        loadScanner();
+                        return null;
+                    });
                 }
-                StartupDiagnostics.measure("pre-startup", () -> { loadPreStartups(); return null; });
+                StartupDiagnostics.measure("pre-startup", () -> {
+                    loadPreStartups();
+                    return null;
+                });
 
                 List<com.google.inject.Module> cModules = new ArrayList<>(modules);
-                Set<? extends IGuiceModule> iGuiceModules = StartupDiagnostics.measure("guice-module-discovery", this::loadIGuiceModules);
-                cModules.addAll(iGuiceModules.stream().filter(IGuiceModule::enabled).toList());
+                Set<? extends IGuiceModule> iGuiceModules =
+                        StartupDiagnostics.measure("guice-module-discovery", this::loadIGuiceModules);
+                cModules.addAll(
+                        iGuiceModules.stream().filter(IGuiceModule::enabled).toList());
                 if (StartupDiagnostics.enabled()) cModules.add(StartupDiagnostics.provisionModule());
 
-                //cModules.add(new GuiceInjectorModule());
+                // cModules.add(new GuiceInjectorModule());
                 log.debug("📋 Dependency injection modules prepared for initialization: {} modules", cModules.size());
                 if (log.isTraceEnabled()) {
                     log.trace("🔍 Detailed module list: {}", Arrays.toString(cModules.toArray()));
                 }
 
                 log.info("🔧 Creating Guice injector with {} modules", cModules.size());
-                GuiceContext.instance().injector = StartupDiagnostics.measure("guice-create-injector", () -> Guice.createInjector(cModules));
+                GuiceContext.instance().injector =
+                        StartupDiagnostics.measure("guice-create-injector", () -> Guice.createInjector(cModules));
                 log.debug("✅ Guice injector created successfully");
                 GuiceContext.buildingInjector = false;
-                GuiceContext.instance()
-                        .loadPreDestroyServices();
+                GuiceContext.instance().loadPreDestroyServices();
                 log.debug("🛡️ Pre-destroy services registered for shutdown handling");
                 GuiceContext.instance()
-                        .loadPostStartups().onItem().invoke((handler) -> {
+                        .loadPostStartups()
+                        .onItem()
+                        .invoke((handler) -> {
                             LocalDateTime end = LocalDateTime.now();
-                            log.info("🎉 Dependency injection system initialized successfully in {}ms - All services loaded and ready",
+                            log.info(
+                                    "🎉 Dependency injection system initialized successfully in {}ms - All services"
+                                            + " loaded and ready",
                                     ChronoUnit.MILLIS.between(start, end));
-                            GuiceContext.instance()
-                                    .loadPreDestroyServices();
-                        }).subscribe().with(a -> {
-                            log.trace("Subscription for post startups completed - " + a);
-                        }, failure -> {
-                            loadingFinished.completeExceptionally(failure);
-                            log.error("Post-startup initialization failed", failure);
-                        });
-                Runtime
-                        .getRuntime()
-                        .addShutdownHook(new Thread() {
-                            public void run() {
-                                GuiceContext.instance()
-                                        .destroy();
-                            }
-                        });
+                            GuiceContext.instance().loadPreDestroyServices();
+                        })
+                        .subscribe()
+                        .with(
+                                a -> {
+                                    log.trace("Subscription for post startups completed - " + a);
+                                },
+                                failure -> {
+                                    loadingFinished.completeExceptionally(failure);
+                                    log.error("Post-startup initialization failed", failure);
+                                });
+                Runtime.getRuntime().addShutdownHook(new Thread() {
+                    public void run() {
+                        GuiceContext.instance().destroy();
+                    }
+                });
 
             } catch (Throwable e) {
                 GuiceContext.buildingInjector = false;
-                log.error("💥 Critical failure during dependency injection system initialization: {}", e.getMessage(), e);
+                log.error(
+                        "💥 Critical failure during dependency injection system initialization: {}", e.getMessage(), e);
                 loadingFinished.completeExceptionally(e);
-                try { destroy(); } catch (Throwable cleanup) { e.addSuppressed(cleanup); }
+                try {
+                    destroy();
+                } catch (Throwable cleanup) {
+                    e.addSuppressed(cleanup);
+                }
                 throw new RuntimeException("Unable to boot Guice Injector", e);
             }
         }
@@ -567,8 +599,10 @@ public class GuiceContext<J extends GuiceContext<J>> implements IGuiceContext {
                     }
                 }
 
-                log.info("📊 Pre-destroy services execution completed - Success: {}, Failed: {}",
-                        successCount, failureCount);
+                log.info(
+                        "📊 Pre-destroy services execution completed - Success: {}, Failed: {}",
+                        successCount,
+                        failureCount);
 
             } catch (Throwable T) {
                 log.error("💥 Failed to run destroyers: {}", T.getMessage(), T);
@@ -590,31 +624,10 @@ public class GuiceContext<J extends GuiceContext<J>> implements IGuiceContext {
             IGuiceContext.scanRoots.clear();
 
             shutdownStopwatch.stop();
-            log.info("🎉 Guice Context shutdown completed in {}ms",
-                    shutdownStopwatch.elapsed(TimeUnit.MILLISECONDS));
-        } finally { shutdownFinished.complete(null); }
-    }
-
-    /**
-     * Returns the Java version as an int value.
-     *
-     * @return the Java version as an int value (8, 9, etc.)
-     * @since 12130
-     */
-    private static int getJavaVersion() {
-        String version = getSystemPropertyOrEnvironment("java.version", "25");
-        if (version.startsWith("1.")) {
-            version = version.substring(2);
+            log.info("🎉 Guice Context shutdown completed in {}ms", shutdownStopwatch.elapsed(TimeUnit.MILLISECONDS));
+        } finally {
+            shutdownFinished.complete(null);
         }
-        // Allow these formats:
-        // 1.8.0_72-ea
-        // 9-ea
-        // 9
-        // 9.0.1
-        int dotPos = version.indexOf('.');
-        int dashPos = version.indexOf('-');
-        String value = version.substring(0, dotPos > -1 ? dotPos : dashPos > -1 ? dashPos : version.length());
-        return Integer.parseInt(value);
     }
 
     /**
@@ -622,10 +635,11 @@ public class GuiceContext<J extends GuiceContext<J>> implements IGuiceContext {
      *
      * @return The physical Scan Result from the complete class scanner
      */
-
     public ScanResult getScanResult() {
         if (com.guicedee.client.utils.Discovery.mode().equals("spi")) {
-            throw new IllegalStateException("Raw ClassGraph discovery requested in SPI-only mode; migrate this consumer to Discovery or enable scan mode");
+            throw new IllegalStateException(
+                    "Raw ClassGraph discovery requested in SPI-only mode; migrate this consumer to Discovery or enable"
+                            + " scan mode");
         }
         if (scanResult == null) {
             loadScanner();
@@ -644,15 +658,6 @@ public class GuiceContext<J extends GuiceContext<J>> implements IGuiceContext {
     }
 
     /**
-     * Returns the actual context instance, provides access to methods existing a bit deeper
-     *
-     * @return The singleton instance of this
-     */
-    public static GuiceContext<?> instance() {
-        return GuiceContext.instance;
-    }
-
-    /**
      * Loads the IGuiceConfigurator
      */
     private void loadConfiguration() {
@@ -665,7 +670,8 @@ public class GuiceContext<J extends GuiceContext<J>> implements IGuiceContext {
             log.debug("📋 Found {} IGuiceConfigurator implementations", guiceConfigurators.size());
 
             if (log.isTraceEnabled()) {
-                log.trace("🔍 Configuration initialization starting with default settings: {}",
+                log.trace(
+                        "🔍 Configuration initialization starting with default settings: {}",
                         GuiceContext.config.toString());
             }
 
@@ -689,8 +695,10 @@ public class GuiceContext<J extends GuiceContext<J>> implements IGuiceContext {
 
             // Log final configuration
             configStopwatch.stop();
-            log.info("✅ Guice configuration completed in {}ms with {} configurators applied",
-                    configStopwatch.elapsed(TimeUnit.MILLISECONDS), configCount);
+            log.info(
+                    "✅ Guice configuration completed in {}ms with {} configurators applied",
+                    configStopwatch.elapsed(TimeUnit.MILLISECONDS),
+                    configCount);
             log.trace("📝 Final configuration: {}", GuiceContext.config.toString());
 
             configured = true;
@@ -708,9 +716,7 @@ public class GuiceContext<J extends GuiceContext<J>> implements IGuiceContext {
     private String[] getJarsExclusionList() {
         Set<String> strings = new TreeSet<>();
         Set<IGuiceScanJarExclusions> exclusions = loadJarRejectScanners();
-        if (exclusions
-                .iterator()
-                .hasNext()) {
+        if (exclusions.iterator().hasNext()) {
             for (IGuiceScanJarExclusions exclusion : exclusions) {
                 Set<String> searches = exclusion.excludeJars();
                 strings.addAll(searches);
@@ -729,9 +735,7 @@ public class GuiceContext<J extends GuiceContext<J>> implements IGuiceContext {
     private String[] getJarsInclusionList() {
         Set<String> strings = new TreeSet<>();
         Set<IGuiceScanJarInclusions> exclusions = loadJarInclusionScanners();
-        if (exclusions
-                .iterator()
-                .hasNext()) {
+        if (exclusions.iterator().hasNext()) {
             for (IGuiceScanJarInclusions exclusion : exclusions) {
                 Set<String> searches = exclusion.includeJars();
                 strings.addAll(searches);
@@ -770,7 +774,8 @@ public class GuiceContext<J extends GuiceContext<J>> implements IGuiceContext {
                 // Start the actual scanning process
                 log.debug("🔍 Beginning classpath scan" + (async ? " with parallel processing" : ""));
                 if (async) {
-                    int processors = Integer.parseInt(getSystemPropertyOrEnvironment("GUICEDEE_SCAN_THREADS",
+                    int processors = Integer.parseInt(getSystemPropertyOrEnvironment(
+                            "GUICEDEE_SCAN_THREADS",
                             Integer.toString(Runtime.getRuntime().availableProcessors())));
                     if (processors < 1) throw new IllegalArgumentException("GUICEDEE_SCAN_THREADS must be positive");
                     log.debug("📊 Using {} processor threads for parallel scanning", processors);
@@ -783,12 +788,19 @@ public class GuiceContext<J extends GuiceContext<J>> implements IGuiceContext {
                 stopwatch.stop();
                 long scanTime = stopwatch.elapsed(TimeUnit.MILLISECONDS);
                 log.info("✅ Classpath scan completed successfully in {}ms", scanTime);
-                log.debug("Discovery sources: {} modules, {} locations", scanResult.getModuleReferences().size(), scanResult.getClasspathURIs().size());
-                if (scanResult.getModuleReferences().isEmpty() && scanResult.getClasspathURIs().isEmpty())
-                    throw new IllegalStateException("No scan sources matched; check registered module names, application roots and exclusions");
+                log.debug(
+                        "Discovery sources: {} modules, {} locations",
+                        scanResult.getModuleReferences().size(),
+                        scanResult.getClasspathURIs().size());
+                if (scanResult.getModuleReferences().isEmpty()
+                        && scanResult.getClasspathURIs().isEmpty())
+                    throw new IllegalStateException(
+                            "No scan sources matched; check registered module names, application roots and exclusions");
                 if (log.isTraceEnabled()) {
-                    log.trace("🔍 Scan details - Async: {}, Thread count: {}",
-                            async, async ? Runtime.getRuntime().availableProcessors() : 1);
+                    log.trace(
+                            "🔍 Scan details - Async: {}, Thread count: {}",
+                            async,
+                            async ? Runtime.getRuntime().availableProcessors() : 1);
                 }
 
                 // Process file scans
@@ -804,8 +816,7 @@ public class GuiceContext<J extends GuiceContext<J>> implements IGuiceContext {
                     if (log.isTraceEnabled()) {
                         log.trace("🔍 Processing resources with name: {}", key);
                     }
-                    scanResult.getResourcesWithLeafName(key)
-                            .forEachByteArrayIgnoringIOException(fileScans.get(key));
+                    scanResult.getResourcesWithLeafName(key).forEachByteArrayIgnoringIOException(fileScans.get(key));
                     resourceCount++;
                 }
 
@@ -818,20 +829,24 @@ public class GuiceContext<J extends GuiceContext<J>> implements IGuiceContext {
                     if (log.isTraceEnabled()) {
                         log.trace("🔍 Processing resources matching pattern: {}", pattern.pattern());
                     }
-                    scanResult.getResourcesMatchingPattern(pattern)
+                    scanResult
+                            .getResourcesMatchingPattern(pattern)
                             .forEachByteArrayIgnoringIOException(patternScans.get(pattern));
                     patternCount++;
                 }
 
                 stopwatch.stop();
                 StartupDiagnostics.end("scan-resource-processing", resourceProcessingStarted, true);
-                log.debug("📊 Resource processing completed - Processed {} named resources and {} pattern-matched resources in {}ms",
-                        resourceCount, patternCount, stopwatch.elapsed(TimeUnit.MILLISECONDS));
+                log.debug(
+                        "📊 Resource processing completed - Processed {} named resources and {} pattern-matched"
+                                + " resources in {}ms",
+                        resourceCount,
+                        patternCount,
+                        stopwatch.elapsed(TimeUnit.MILLISECONDS));
 
             } catch (Exception mpe) {
                 log.error("❌ Failed to run scanner: {}", mpe.getMessage(), mpe);
-                log.debug("🔍 Scanner failure context - Async: {}, Config: {}",
-                        async, GuiceContext.config.toString());
+                log.debug("🔍 Scanner failure context - Async: {}, Config: {}", async, GuiceContext.config.toString());
                 throw new IllegalStateException("Unable to complete application discovery", mpe);
             }
 
@@ -856,10 +871,20 @@ public class GuiceContext<J extends GuiceContext<J>> implements IGuiceContext {
         boolean bounded = config.isIncludeModuleAndJars() || scope.equals("application");
         var includedModules = bounded ? Arrays.asList(getModulesInclusionsList()) : List.<String>of();
         var includedJars = bounded ? Arrays.asList(getJarsInclusionList()) : List.<String>of();
-        graph = ScanScope.configure(graph, scope, config.isIncludeModuleAndJars(), includedModules, includedJars,
-                IGuiceContext.scanRoots, config.isExcludeParentModules());
-        log.debug("Scan scope: {}, registered modules: {}, roots: {}, JAR patterns: {}", scope, includedModules,
-                IGuiceContext.scanRoots.stream().map(Class::getName).toList(), includedJars);
+        graph = ScanScope.configure(
+                graph,
+                scope,
+                config.isIncludeModuleAndJars(),
+                includedModules,
+                includedJars,
+                IGuiceContext.scanRoots,
+                config.isExcludeParentModules());
+        log.debug(
+                "Scan scope: {}, registered modules: {}, roots: {}, JAR patterns: {}",
+                scope,
+                includedModules,
+                IGuiceContext.scanRoots.stream().map(Class::getName).toList(),
+                includedJars);
         int configurationCount = 0;
         if (config.isAllowPaths()) {
             String[] paths = getPathsList();
@@ -890,7 +915,9 @@ public class GuiceContext<J extends GuiceContext<J>> implements IGuiceContext {
         String scanPackages = getSystemPropertyOrEnvironment("GUICEDEE_SCAN_PACKAGES", "");
         if (!scanPackages.isBlank()) {
             graph.acceptPackages(Arrays.stream(scanPackages.split(","))
-                    .map(String::trim).filter(value -> !value.isEmpty()).toArray(String[]::new));
+                    .map(String::trim)
+                    .filter(value -> !value.isEmpty())
+                    .toArray(String[]::new));
         }
 
         if (GuiceContext.config.isIncludePackages()) {
@@ -947,14 +974,13 @@ public class GuiceContext<J extends GuiceContext<J>> implements IGuiceContext {
      */
     private String[] getPackagesList() {
         Set<String> strings = new LinkedHashSet<>();
-        Set<IPackageContentsScanner> exclusions = getLoader(IPackageContentsScanner.class, true, ServiceLoader.load(IPackageContentsScanner.class));
-        if (exclusions
-                .iterator()
-                .hasNext()) {
+        Set<IPackageContentsScanner> exclusions =
+                getLoader(IPackageContentsScanner.class, true, ServiceLoader.load(IPackageContentsScanner.class));
+        if (exclusions.iterator().hasNext()) {
             for (IPackageContentsScanner exclusion : exclusions) {
-                log.trace("Loading IPackageContentsScanner - {}", exclusion
-                        .getClass()
-                        .getCanonicalName());
+                log.trace(
+                        "Loading IPackageContentsScanner - {}",
+                        exclusion.getClass().getCanonicalName());
                 Set<String> searches = exclusion.searchFor();
                 strings.addAll(searches);
             }
@@ -970,14 +996,13 @@ public class GuiceContext<J extends GuiceContext<J>> implements IGuiceContext {
      */
     private String[] getRejectedPackages() {
         Set<String> strings = new LinkedHashSet<>();
-        Set<IPackageRejectListScanner> exclusions = getLoader(IPackageRejectListScanner.class, true, ServiceLoader.load(IPackageRejectListScanner.class));
-        if (exclusions
-                .iterator()
-                .hasNext()) {
+        Set<IPackageRejectListScanner> exclusions =
+                getLoader(IPackageRejectListScanner.class, true, ServiceLoader.load(IPackageRejectListScanner.class));
+        if (exclusions.iterator().hasNext()) {
             for (IPackageRejectListScanner exclusion : exclusions) {
-                log.debug("📦 Loading IPackageContentsScanner - {}", exclusion
-                        .getClass()
-                        .getCanonicalName());
+                log.debug(
+                        "📦 Loading IPackageContentsScanner - {}",
+                        exclusion.getClass().getCanonicalName());
                 Set<String> searches = exclusion.exclude();
                 strings.addAll(searches);
             }
@@ -993,14 +1018,13 @@ public class GuiceContext<J extends GuiceContext<J>> implements IGuiceContext {
      */
     private String[] getPathsList() {
         Set<String> strings = new TreeSet<>();
-        Set<IPathContentsScanner> exclusions = getLoader(IPathContentsScanner.class, true, ServiceLoader.load(IPathContentsScanner.class));
-        if (exclusions
-                .iterator()
-                .hasNext()) {
+        Set<IPathContentsScanner> exclusions =
+                getLoader(IPathContentsScanner.class, true, ServiceLoader.load(IPathContentsScanner.class));
+        if (exclusions.iterator().hasNext()) {
             for (IPathContentsScanner exclusion : exclusions) {
-                log.debug("Loading IPathScanningContentsScanner - {}", exclusion
-                        .getClass()
-                        .getCanonicalName());
+                log.debug(
+                        "Loading IPathScanningContentsScanner - {}",
+                        exclusion.getClass().getCanonicalName());
                 Set<String> searches = exclusion.searchFor();
                 strings.addAll(searches);
             }
@@ -1017,13 +1041,11 @@ public class GuiceContext<J extends GuiceContext<J>> implements IGuiceContext {
     private String[] getPathsBlacklistList() {
         Set<String> strings = new TreeSet<>();
         Set<IPathContentsRejectListScanner> exclusions = loadPathRejectScanners();
-        if (exclusions
-                .iterator()
-                .hasNext()) {
+        if (exclusions.iterator().hasNext()) {
             for (IPathContentsRejectListScanner exclusion : exclusions) {
-                log.debug("Loading IPathContentsRejectListScanner - {}", exclusion
-                        .getClass()
-                        .getCanonicalName());
+                log.debug(
+                        "Loading IPathContentsRejectListScanner - {}",
+                        exclusion.getClass().getCanonicalName());
                 Set<String> searches = exclusion.searchFor();
                 strings.addAll(searches);
             }
@@ -1040,10 +1062,9 @@ public class GuiceContext<J extends GuiceContext<J>> implements IGuiceContext {
     @SuppressWarnings("unchecked")
     private String[] getModulesExclusionList() {
         Set<String> strings = new TreeSet<>();
-        Set<IGuiceScanModuleExclusions> exclusions = getLoader(IGuiceScanModuleExclusions.class, true, ServiceLoader.load(IGuiceScanModuleExclusions.class));
-        if (exclusions
-                .iterator()
-                .hasNext()) {
+        Set<IGuiceScanModuleExclusions> exclusions =
+                getLoader(IGuiceScanModuleExclusions.class, true, ServiceLoader.load(IGuiceScanModuleExclusions.class));
+        if (exclusions.iterator().hasNext()) {
             for (IGuiceScanModuleExclusions<?> exclusion : exclusions) {
                 Set<String> searches = exclusion.excludeModules();
                 strings.addAll(searches);
@@ -1062,10 +1083,9 @@ public class GuiceContext<J extends GuiceContext<J>> implements IGuiceContext {
     private String[] getModulesInclusionsList() {
         Set<String> strings = new TreeSet<>();
         strings.addAll(registerModuleForScanning);
-        Set<IGuiceScanModuleInclusions> exclusions = getLoader(IGuiceScanModuleInclusions.class, true, ServiceLoader.load(IGuiceScanModuleInclusions.class));
-        if (exclusions
-                .iterator()
-                .hasNext()) {
+        Set<IGuiceScanModuleInclusions> exclusions =
+                getLoader(IGuiceScanModuleInclusions.class, true, ServiceLoader.load(IGuiceScanModuleInclusions.class));
+        if (exclusions.iterator().hasNext()) {
             for (IGuiceScanModuleInclusions<?> exclusion : exclusions) {
                 Set<String> searches = exclusion.includeModules();
                 strings.addAll(searches);
@@ -1082,13 +1102,14 @@ public class GuiceContext<J extends GuiceContext<J>> implements IGuiceContext {
      */
     private Map<String, ResourceList.ByteArrayConsumer> quickScanFiles() {
         Map<String, ResourceList.ByteArrayConsumer> fileScans = new HashMap<>();
-        Set<IFileContentsScanner> fileScanners = getLoader(IFileContentsScanner.class, true, ServiceLoader.load(IFileContentsScanner.class));
+        Set<IFileContentsScanner> fileScanners =
+                getLoader(IFileContentsScanner.class, true, ServiceLoader.load(IFileContentsScanner.class));
 
         try {
             for (IFileContentsScanner fileScanner : fileScanners) {
-                log.debug("Loading IFileContentsScanner - {}", fileScanner
-                        .getClass()
-                        .getCanonicalName());
+                log.debug(
+                        "Loading IFileContentsScanner - {}",
+                        fileScanner.getClass().getCanonicalName());
                 fileScans.putAll(fileScanner.onMatch());
             }
         } catch (Throwable e) {
@@ -1104,11 +1125,12 @@ public class GuiceContext<J extends GuiceContext<J>> implements IGuiceContext {
      */
     private Map<Pattern, ResourceList.ByteArrayConsumer> quickScanFilesPattern() {
         Map<Pattern, ResourceList.ByteArrayConsumer> fileScans = new HashMap<>();
-        Set<IFileContentsPatternScanner> fileScanners = getLoader(IFileContentsPatternScanner.class, true, ServiceLoader.load(IFileContentsPatternScanner.class));
+        Set<IFileContentsPatternScanner> fileScanners = getLoader(
+                IFileContentsPatternScanner.class, true, ServiceLoader.load(IFileContentsPatternScanner.class));
         for (IFileContentsPatternScanner fileScanner : fileScanners) {
-            log.debug("Loading IFileContentsPatternScanner - {}", fileScanner
-                    .getClass()
-                    .getCanonicalName());
+            log.debug(
+                    "Loading IFileContentsPatternScanner - {}",
+                    fileScanner.getClass().getCanonicalName());
             fileScans.putAll(fileScanner.onMatch());
         }
         return fileScans;
@@ -1124,19 +1146,13 @@ public class GuiceContext<J extends GuiceContext<J>> implements IGuiceContext {
      * @return a cached set of service implementations
      */
     @SuppressWarnings("unchecked")
-
-    public <T extends IDefaultService<T>> Set<T> getLoader(Class<T> loaderType, @SuppressWarnings("unused") boolean dontInject, ServiceLoader<T> serviceLoader) {
-        if (!IGuiceContext
-                .getAllLoadedServices()
-                .containsKey(loaderType)) {
+    public <T extends IDefaultService<T>> Set<T> getLoader(
+            Class<T> loaderType, @SuppressWarnings("unused") boolean dontInject, ServiceLoader<T> serviceLoader) {
+        if (!IGuiceContext.getAllLoadedServices().containsKey(loaderType)) {
             Set<T> loader = IGuiceContext.loaderToSetNoInjection(serviceLoader);
-            IGuiceContext
-                    .getAllLoadedServices()
-                    .put( loaderType, loader);
+            IGuiceContext.getAllLoadedServices().put(loaderType, loader);
         }
-        return (Set<T>) IGuiceContext
-                .getAllLoadedServices()
-                .get(loaderType);
+        return (Set<T>) IGuiceContext.getAllLoadedServices().get(loaderType);
     }
 
     /**
@@ -1149,24 +1165,17 @@ public class GuiceContext<J extends GuiceContext<J>> implements IGuiceContext {
      */
     @SuppressWarnings("unchecked")
     public <T extends IDefaultService<T>> Set<T> getLoader(Class<T> loaderType, ServiceLoader<T> serviceLoader) {
-        if (!IGuiceContext
-                .getAllLoadedServices()
-                .containsKey(loaderType)) {
+        if (!IGuiceContext.getAllLoadedServices().containsKey(loaderType)) {
             Set<T> loader;
             if (GuiceContext.buildingInjector || injector == null) {
                 loader = IGuiceContext.loaderToSetNoInjection(serviceLoader);
             } else {
                 loader = IGuiceContext.loaderToSet(serviceLoader);
             }
-            IGuiceContext
-                    .getAllLoadedServices()
-                    .put(loaderType, loader);
+            IGuiceContext.getAllLoadedServices().put(loaderType, loader);
         }
-        return (Set<T>) IGuiceContext
-                .getAllLoadedServices()
-                .get(loaderType);
+        return (Set<T>) IGuiceContext.getAllLoadedServices().get(loaderType);
     }
-
 
     /**
      * Indicates whether the injector is currently being constructed.
@@ -1214,24 +1223,24 @@ public class GuiceContext<J extends GuiceContext<J>> implements IGuiceContext {
                 .collect(Collectors.toSet());
 
         TreeMap<Integer, List<IGuicePostStartup<?>>> groupedStartups = startupSet.stream()
-                .collect(Collectors.groupingBy(
-                        IGuicePostStartup::sortOrder,
-                        TreeMap::new,
-                        Collectors.toList()
-                ));
+                .collect(Collectors.groupingBy(IGuicePostStartup::sortOrder, TreeMap::new, Collectors.toList()));
         Set<IGuicePostStartup<?>> sortedStartups = new LinkedHashSet<>();
 
-        return Multi.createFrom().iterable(groupedStartups.entrySet())
+        return Multi.createFrom()
+                .iterable(groupedStartups.entrySet())
                 .onItem()
                 .transformToUniAndConcatenate(entry -> {
-                    if (shutdownStarted.get()) return Uni.createFrom().failure(new IllegalStateException("Guice context is stopping"));
+                    if (shutdownStarted.get())
+                        return Uni.createFrom().failure(new IllegalStateException("Guice context is stopping"));
                     int sortOrder = entry.getKey();
                     List<IGuicePostStartup<?>> group = entry.getValue();
                     // group.sort(Comparator.comparing(IGuicePostStartup::sortOrder));
                     List<Uni<Boolean>> startupsInGroup = new ArrayList<>();
                     for (IGuicePostStartup<?> startup : group) {
-                        log.debug("🔄 Preparing post-startup service: {} with sort order: {}",
-                                startup.getClass().getSimpleName(), sortOrder);
+                        log.debug(
+                                "🔄 Preparing post-startup service: {} with sort order: {}",
+                                startup.getClass().getSimpleName(),
+                                sortOrder);
                         IGuicePostStartup<?> instance = IGuiceContext.get(startup.getClass());
                         if (sortedStartups.add(instance)) {
                             List<Uni<Boolean>> postLoadResults = StartupDiagnostics.measure(
@@ -1241,24 +1250,44 @@ public class GuiceContext<J extends GuiceContext<J>> implements IGuiceContext {
                                     Uni<Boolean> onContext = Uni.createFrom().<Boolean>emitter(em -> {
                                         long hookStarted = StartupDiagnostics.begin();
                                         vertx.runOnContext(v -> {
-                                                try {
-                                                    postLoadResult
-                                                            .invoke(a -> log.trace("✅ Completed postload : " + startup.getClass().getCanonicalName()))
-                                                            .onItem().transform(a -> true)
-                                                            .subscribe().with(result -> {
-                                                                StartupDiagnostics.end("post-hook-complete:" + startup.getClass().getName(), hookStarted, true);
-                                                                em.complete(result);
-                                                            }, failure -> {
-                                                                StartupDiagnostics.end("post-hook-complete:" + startup.getClass().getName(), hookStarted, false);
-                                                                em.fail(failure);
-                                                            });
-                                                } catch (Throwable failure) {
-                                                    StartupDiagnostics.end("post-hook-complete:" + startup.getClass().getName(), hookStarted, false);
-                                                    em.fail(failure);
-                                                }
-                                            });
-                                    }
-                                    );
+                                            try {
+                                                postLoadResult
+                                                        .invoke(a -> log.trace("✅ Completed postload : "
+                                                                + startup.getClass()
+                                                                        .getCanonicalName()))
+                                                        .onItem()
+                                                        .transform(a -> true)
+                                                        .subscribe()
+                                                        .with(
+                                                                result -> {
+                                                                    StartupDiagnostics.end(
+                                                                            "post-hook-complete:"
+                                                                                    + startup.getClass()
+                                                                                            .getName(),
+                                                                            hookStarted,
+                                                                            true);
+                                                                    em.complete(result);
+                                                                },
+                                                                failure -> {
+                                                                    StartupDiagnostics.end(
+                                                                            "post-hook-complete:"
+                                                                                    + startup.getClass()
+                                                                                            .getName(),
+                                                                            hookStarted,
+                                                                            false);
+                                                                    em.fail(failure);
+                                                                });
+                                            } catch (Throwable failure) {
+                                                StartupDiagnostics.end(
+                                                        "post-hook-complete:"
+                                                                + startup.getClass()
+                                                                        .getName(),
+                                                        hookStarted,
+                                                        false);
+                                                em.fail(failure);
+                                            }
+                                        });
+                                    });
                                     startupsInGroup.add(onContext);
                                 }
                             }
@@ -1268,24 +1297,33 @@ public class GuiceContext<J extends GuiceContext<J>> implements IGuiceContext {
                         return Uni.createFrom().item(true);
                     }
                     log.debug("⏳ Awaiting {} post-startup unis in group [{}]", startupsInGroup.size(), sortOrder);
-                    return Uni.join().all(startupsInGroup).andFailFast()
-                            .onItem().invoke(results -> log.debug("✅ Post-startup group [{}] completed - {} services", sortOrder, results.size()))
-                            .onItem().transform(results -> true);
+                    return Uni.join()
+                            .all(startupsInGroup)
+                            .andFailFast()
+                            .onItem()
+                            .invoke(results -> log.debug(
+                                    "✅ Post-startup group [{}] completed - {} services", sortOrder, results.size()))
+                            .onItem()
+                            .transform(results -> true);
                 })
-                .collect().asList()
+                .collect()
+                .asList()
                 .replaceWith(true)
-                .onItem().invoke(ignored -> {
+                .onItem()
+                .invoke(ignored -> {
                     if (shutdownStarted.get()) throw new IllegalStateException("Guice context is stopping");
                     StartupDiagnostics.end("post-startup", postStartupStarted, true);
                     loadingFinished.complete(null);
                 })
-                .onFailure().invoke(failure -> {
+                .onFailure()
+                .invoke(failure -> {
                     StartupDiagnostics.end("post-startup", postStartupStarted, false);
                     loadingFinished.completeExceptionally(failure);
                 })
                 .eventually(() -> {
                     totalStopwatch.stop();
-                    log.info("🎉 Post-startup initialization setup completed in {}ms",
+                    log.info(
+                            "🎉 Post-startup initialization setup completed in {}ms",
                             totalStopwatch.elapsed(TimeUnit.MILLISECONDS));
                 });
     }
@@ -1314,9 +1352,9 @@ public class GuiceContext<J extends GuiceContext<J>> implements IGuiceContext {
      * @return the set of path reject scanners
      */
     public Set<IPathContentsRejectListScanner> loadPathRejectScanners() {
-        return getLoader(IPathContentsRejectListScanner.class, true, ServiceLoader.load(IPathContentsRejectListScanner.class));
+        return getLoader(
+                IPathContentsRejectListScanner.class, true, ServiceLoader.load(IPathContentsRejectListScanner.class));
     }
-
 
     /**
      * Loads the service list of jar reject scanners.
@@ -1327,7 +1365,6 @@ public class GuiceContext<J extends GuiceContext<J>> implements IGuiceContext {
         return getLoader(IGuiceScanJarExclusions.class, true, ServiceLoader.load(IGuiceScanJarExclusions.class));
     }
 
-
     /**
      * Loads the service list of jar inclusion scanners.
      *
@@ -1336,7 +1373,6 @@ public class GuiceContext<J extends GuiceContext<J>> implements IGuiceContext {
     public Set<IGuiceScanJarInclusions> loadJarInclusionScanners() {
         return getLoader(IGuiceScanJarInclusions.class, true, ServiceLoader.load(IGuiceScanJarInclusions.class));
     }
-
 
     /**
      * Loads the service list of pre-startup services.
@@ -1347,7 +1383,6 @@ public class GuiceContext<J extends GuiceContext<J>> implements IGuiceContext {
         return new TreeSet<>(getLoader(IGuicePreStartup.class, true, ServiceLoader.load(IGuicePreStartup.class)));
     }
 
-
     /**
      * Loads the service list of pre-destroy services.
      *
@@ -1356,7 +1391,8 @@ public class GuiceContext<J extends GuiceContext<J>> implements IGuiceContext {
     public Set<IGuicePreDestroy> loadPreDestroyServices() {
         // IDefaultService.compareTo is not a valid equality comparator for equal priorities.
         // Use an explicit total ordering and retain every distinct provider.
-        Set<IGuicePreDestroy> hooks = getLoader(IGuicePreDestroy.class, true, ServiceLoader.load(IGuicePreDestroy.class));
+        Set<IGuicePreDestroy> hooks =
+                getLoader(IGuicePreDestroy.class, true, ServiceLoader.load(IGuicePreDestroy.class));
         return hooks.stream()
                 .sorted(Comparator.comparingInt((IGuicePreDestroy hook) -> hook.shutdownSortOrder())
                         .thenComparing(hook -> hook.getClass().getName()))
@@ -1401,12 +1437,11 @@ public class GuiceContext<J extends GuiceContext<J>> implements IGuiceContext {
         Map<Integer, List<IGuicePreStartup<?>>> groupedStartups = preStartups.stream()
                 .collect(Collectors.groupingBy(IGuicePreStartup::sortOrder, TreeMap::new, Collectors.toList()));
 
-
         log.debug("🔢 Pre-startup services grouped into {} priority levels", groupedStartups.size());
 
         if (log.isTraceEnabled()) {
-            groupedStartups.forEach((order, services) ->
-                    log.trace("🔍 Priority level [{}] has {} services", order, services.size()));
+            groupedStartups.forEach(
+                    (order, services) -> log.trace("🔍 Priority level [{}] has {} services", order, services.size()));
         }
 
         // Execute each group in order
@@ -1435,7 +1470,11 @@ public class GuiceContext<J extends GuiceContext<J>> implements IGuiceContext {
                     for (Future<Boolean> f : serviceFutures) {
                         futureServiceNames.put(f, serviceName);
                         f.onComplete(ar -> {
-                            StartupDiagnostics.end("pre-hook-complete:" + iGuicePreStartup.getClass().getName(), hookStarted, ar.succeeded());
+                            StartupDiagnostics.end(
+                                    "pre-hook-complete:"
+                                            + iGuicePreStartup.getClass().getName(),
+                                    hookStarted,
+                                    ar.succeeded());
                             if (ar.succeeded()) {
                                 log.debug("✅ Pre-startup future for service [{}] completed successfully", serviceName);
                             } else {
@@ -1448,12 +1487,10 @@ public class GuiceContext<J extends GuiceContext<J>> implements IGuiceContext {
                     groupFutures.addAll(serviceFutures);
 
                     if (log.isTraceEnabled()) {
-                        log.trace("📊 Service [{}] returned {} futures to await",
-                                serviceName, serviceFutures.size());
+                        log.trace("📊 Service [{}] returned {} futures to await", serviceName, serviceFutures.size());
                     }
                 } catch (Exception e) {
-                    log.error("❌ Failed to execute pre-startup service [{}]: {}",
-                            serviceName, e.getMessage(), e);
+                    log.error("❌ Failed to execute pre-startup service [{}]: {}", serviceName, e.getMessage(), e);
                     throw new IllegalStateException("Pre-startup service failed: " + serviceName, e);
                 }
             }
@@ -1462,34 +1499,44 @@ public class GuiceContext<J extends GuiceContext<J>> implements IGuiceContext {
             try {
                 log.debug("⏳ Waiting for {} futures in priority group [{}]", groupFutures.size(), key);
                 Future<CompositeFuture> compositeFuture = Future.all(groupFutures);
-                compositeFuture.await(Long.parseLong(com.guicedee.client.Environment.getSystemPropertyOrEnvironment("GUICEDEE_STARTUP_TIMEOUT_SECONDS", "60")), TimeUnit.SECONDS);
+                compositeFuture.await(
+                        Long.parseLong(com.guicedee.client.Environment.getSystemPropertyOrEnvironment(
+                                "GUICEDEE_STARTUP_TIMEOUT_SECONDS", "60")),
+                        TimeUnit.SECONDS);
 
                 if (compositeFuture.succeeded()) {
                     successCount += groupFutures.size();
                     groupStopwatch.stop();
-                    log.debug("✅ Pre-startup group [{}] completed successfully in {}ms",
-                            key, groupStopwatch.elapsed(TimeUnit.MILLISECONDS));
+                    log.debug(
+                            "✅ Pre-startup group [{}] completed successfully in {}ms",
+                            key,
+                            groupStopwatch.elapsed(TimeUnit.MILLISECONDS));
                 } else {
                     failureCount += (groupFutures.size() - successCount);
-                    log.warn("⚠️ Some pre-startup operations in group [{}] failed: {}",
-                            key, compositeFuture.cause().getMessage());
+                    log.warn(
+                            "⚠️ Some pre-startup operations in group [{}] failed: {}",
+                            key,
+                            compositeFuture.cause().getMessage());
                     throw new IllegalStateException("Pre-startup group failed: " + key, compositeFuture.cause());
                 }
             } catch (TimeoutException e) {
                 failureCount += (groupFutures.size() - successCount);
-                log.error("⏱️ Timeout waiting for pre-startup group [{}] after 10 seconds: {}",
-                        key, e.getMessage(), e);
+                log.error("⏱️ Timeout waiting for pre-startup group [{}] after 10 seconds: {}", key, e.getMessage(), e);
                 // Log which futures are still pending to identify slow services
-                long pendingCount = groupFutures.stream().filter(f -> !f.isComplete()).count();
+                long pendingCount =
+                        groupFutures.stream().filter(f -> !f.isComplete()).count();
                 if (pendingCount > 0) {
-                    log.error("🐢 {} pre-startup futures still pending in group [{}] after timeout:", pendingCount, key);
+                    log.error(
+                            "🐢 {} pre-startup futures still pending in group [{}] after timeout:", pendingCount, key);
                     for (Future<Boolean> f : groupFutures) {
                         if (!f.isComplete()) {
                             String svc = futureServiceNames.getOrDefault(f, "<unknown-service>");
                             log.error("   • Pending future from service [{}] -> {}", svc, f);
                         }
                     }
-                    log.error("💡 Tip: enable TRACE logging to see detailed start/completion of each future, or increase the timeout if expected.");
+                    log.error(
+                            "💡 Tip: enable TRACE logging to see detailed start/completion of each future, or increase"
+                                    + " the timeout if expected.");
                 }
                 throw new IllegalStateException("Pre-startup group timed out: " + key, e);
             }
@@ -1497,8 +1544,11 @@ public class GuiceContext<J extends GuiceContext<J>> implements IGuiceContext {
 
         // Log summary
         totalStopwatch.stop();
-        log.info("🎉 Pre-startup initialization completed in {}ms - Success: {}, Failed: {}",
-                totalStopwatch.elapsed(TimeUnit.MILLISECONDS), successCount, failureCount);
+        log.info(
+                "🎉 Pre-startup initialization completed in {}ms - Success: {}, Failed: {}",
+                totalStopwatch.elapsed(TimeUnit.MILLISECONDS),
+                successCount,
+                failureCount);
     }
 
     /**
@@ -1517,5 +1567,27 @@ public class GuiceContext<J extends GuiceContext<J>> implements IGuiceContext {
      */
     public void setAsync(boolean async) {
         this.async = async;
+    }
+
+    /**
+     * Console layout options for the default console appenders.
+     */
+    public enum ConsoleLayoutOption {
+        /**
+         * The current layout
+         */
+        CURRENT,
+        /**
+         * Fixed layout
+         */
+        FIXED,
+        /**
+         * Highlighted layout
+         */
+        HIGHLIGHT,
+        /**
+         * JSON layout
+         */
+        JSON
     }
 }

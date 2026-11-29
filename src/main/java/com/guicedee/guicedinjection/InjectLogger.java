@@ -1,12 +1,11 @@
 package com.guicedee.guicedinjection;
 
+import static java.lang.annotation.ElementType.*;
+import static java.lang.annotation.RetentionPolicy.RUNTIME;
 
 import java.lang.annotation.Documented;
 import java.lang.annotation.Retention;
 import java.lang.annotation.Target;
-
-import static java.lang.annotation.ElementType.*;
-import static java.lang.annotation.RetentionPolicy.RUNTIME;
 
 /**
  * Marks a Log4j {@link org.apache.logging.log4j.Logger} field for injection and
@@ -15,8 +14,7 @@ import static java.lang.annotation.RetentionPolicy.RUNTIME;
 @Target({METHOD, CONSTRUCTOR, FIELD})
 @Retention(RUNTIME)
 @Documented
-public @interface InjectLogger
-{
+public @interface InjectLogger {
     /**
      * The logger name to use. If empty, the declaring class name is used.
      *
@@ -44,5 +42,4 @@ public @interface InjectLogger
      * @return the file name
      */
     String fileName() default "";
-
 }

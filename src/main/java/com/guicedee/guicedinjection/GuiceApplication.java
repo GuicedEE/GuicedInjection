@@ -2,13 +2,12 @@ package com.guicedee.guicedinjection;
 
 import com.guicedee.client.Environment;
 import com.guicedee.client.IGuiceContext;
-import org.apache.logging.log4j.LogManager;
-
 import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicReference;
+import org.apache.logging.log4j.LogManager;
 
 /** Process entry boundary. Returns after startup; failed startup cleans up and exits unsuccessfully. */
 public final class GuiceApplication {
@@ -48,24 +47,30 @@ public final class GuiceApplication {
             int startupSeconds = seconds("GUICEDEE_STARTUP_TIMEOUT_SECONDS", 300, 7200);
             var ready = new CompletableFuture<Void>();
             // Preserve normal non-daemon inheritance for resources created by startup hooks.
-            startup = Thread.ofPlatform().daemon(false).name("guicedee-application-startup").start(() -> {
-                try {
-                    phase.set("context discovery");
-                    var active = StartupDiagnostics.measure("context-discovery", IGuiceContext::instance);
-                    context.set(active);
-                    phase.set("application preparation");
-                    StartupDiagnostics.measure("application-preparation", () -> { preparation.run(); return null; });
-                    phase.set("injector initialization");
-                    active.inject();
-                    phase.set("asynchronous startup");
-                    active.getLoadingFinished().onComplete(result -> {
-                        if (result.succeeded()) ready.complete(null);
-                        else ready.completeExceptionally(result.cause());
+            startup = Thread.ofPlatform()
+                    .daemon(false)
+                    .name("guicedee-application-startup")
+                    .start(() -> {
+                        try {
+                            phase.set("context discovery");
+                            var active = StartupDiagnostics.measure("context-discovery", IGuiceContext::instance);
+                            context.set(active);
+                            phase.set("application preparation");
+                            StartupDiagnostics.measure("application-preparation", () -> {
+                                preparation.run();
+                                return null;
+                            });
+                            phase.set("injector initialization");
+                            active.inject();
+                            phase.set("asynchronous startup");
+                            active.getLoadingFinished().onComplete(result -> {
+                                if (result.succeeded()) ready.complete(null);
+                                else ready.completeExceptionally(result.cause());
+                            });
+                        } catch (Throwable failed) {
+                            ready.completeExceptionally(failed);
+                        }
                     });
-                } catch (Throwable failed) {
-                    ready.completeExceptionally(failed);
-                }
-            });
             ready.get(startupSeconds, TimeUnit.SECONDS);
             StartupDiagnostics.end("application-startup", applicationStarted, true);
             if (context.get() instanceof GuiceContext active) active.writeStartupDiagnostics();
@@ -94,7 +99,8 @@ public final class GuiceApplication {
             }
             Runtime.getRuntime().halt(1);
         });
-        LogManager.getLogger(GuiceApplication.class).error("Application startup failed during {}; shutting down", phase.get());
+        LogManager.getLogger(GuiceApplication.class)
+                .error("Application startup failed during {}; shutting down", phase.get());
         if (startup != null) startup.interrupt();
         try {
             var active = context.get();

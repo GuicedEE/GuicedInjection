@@ -1,6 +1,6 @@
-Architecture Diagrams Index — GuicedEE Inject
+Architecture Diagrams Index — Guiced Inject
 
-This directory contains source-controlled, text-first diagrams describing the GuicedEE Inject library. All diagrams are authored in Mermaid and designed to diff well.
+This directory contains source-controlled, text-first diagrams describing the Guiced Inject library. All diagrams are authored in Mermaid and designed to diff well.
 
 Links to diagrams:
 - C4 Level 1 (Context): ./c4-context.md

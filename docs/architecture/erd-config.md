@@ -1,8 +1,8 @@
-GuicedEE Inject - ERD/Schema (Configuration and Discovery)
+Guiced Inject - ERD/Schema (Configuration and Discovery)
 
 This library does not persist or own a runtime database schema. Therefore, a traditional ERD is not applicable.
 
-Instead, GuicedEE Inject defines discovery contracts for configuration and module composition:
+Instead, Guiced Inject defines discovery contracts for configuration and module composition:
 
 - Package discovery: PackageContentsScanner (SPI)
 - File contents discovery: FileContentsScanner (SPI)

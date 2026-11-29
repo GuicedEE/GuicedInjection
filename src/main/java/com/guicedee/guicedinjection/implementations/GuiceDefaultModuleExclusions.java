@@ -10,13 +10,12 @@ import java.util.Set;
 
 /**
  * Infrastructure engines that do not supply application discovery metadata.
- * Annotation APIs, GuicedEE modules, persistence, REST and extension libraries remain scanned.
+ * Annotation APIs, Guiced modules, persistence, REST and extension libraries remain scanned.
  * Exclusion affects ClassGraph only, not class loading or Java ServiceLoader.
  */
-public class GuiceDefaultModuleExclusions implements
-        IGuiceScanModuleExclusions<GuiceDefaultModuleExclusions>,
-        IGuiceScanJarExclusions<GuiceDefaultModuleExclusions> {
-    private record Library(String module, String artifact) {}
+public class GuiceDefaultModuleExclusions
+        implements IGuiceScanModuleExclusions<GuiceDefaultModuleExclusions>,
+                IGuiceScanJarExclusions<GuiceDefaultModuleExclusions> {
     private static final List<Library> LIBRARIES = List.of(
             new Library("com.google.guice", "guice"),
             new Library("com.google.common", "guava"),
@@ -57,12 +56,16 @@ public class GuiceDefaultModuleExclusions implements
             new Library("io.netty.tcnative.classes.openssl", "netty-tcnative-classes"));
 
     private static boolean enabled() {
-        return Boolean.parseBoolean(Environment.getSystemPropertyOrEnvironment("GUICEDEE_SCAN_DEFAULT_EXCLUSIONS", "true"));
+        return Boolean.parseBoolean(
+                Environment.getSystemPropertyOrEnvironment("GUICEDEE_SCAN_DEFAULT_EXCLUSIONS", "true"));
     }
 
     private static Set<String> restored(String property) {
-        return new LinkedHashSet<>(Arrays.stream(Environment.getSystemPropertyOrEnvironment(property, "").split(","))
-                .map(String::trim).filter(value -> !value.isEmpty()).toList());
+        return new LinkedHashSet<>(Arrays.stream(
+                        Environment.getSystemPropertyOrEnvironment(property, "").split(","))
+                .map(String::trim)
+                .filter(value -> !value.isEmpty())
+                .toList());
     }
 
     /** Exact module names. Reinclude by listing names in GUICEDEE_SCAN_INCLUDE_MODULES. */
@@ -79,11 +82,16 @@ public class GuiceDefaultModuleExclusions implements
     public Set<String> excludeJars() {
         Set<String> excluded = new LinkedHashSet<>();
         Set<String> included = restored("GUICEDEE_SCAN_INCLUDE_ARTIFACTS");
-        if (enabled()) LIBRARIES.stream().filter(library -> !included.contains(library.artifact()))
-                .forEach(library -> {
-                    // A numeric version prefix avoids swallowing sibling artifacts and application JARs.
-                    for (int digit = 0; digit <= 9; digit++) excluded.add(library.artifact() + "-" + digit + "*.jar");
-                });
+        if (enabled())
+            LIBRARIES.stream()
+                    .filter(library -> !included.contains(library.artifact()))
+                    .forEach(library -> {
+                        // A numeric version prefix avoids swallowing sibling artifacts and application JARs.
+                        for (int digit = 0; digit <= 9; digit++)
+                            excluded.add(library.artifact() + "-" + digit + "*.jar");
+                    });
         return excluded;
     }
+
+    private record Library(String module, String artifact) {}
 }

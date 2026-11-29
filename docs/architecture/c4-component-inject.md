@@ -1,8 +1,8 @@
-GuicedEE Inject - C4 Level 3 - Component: Inject Core
+Guiced Inject - C4 Level 3 - Component: Inject Core
 
 ```mermaid
 flowchart TB
-  subgraph InjectCore[GuicedEE Inject Core]
+  subgraph InjectCore[Guiced Inject Core]
     ScanPkg[Package Scanner\nPackageContentsScanner]
     ScanFile[File Contents Scanner\nFileContentsScanner]
     SPI[Service Loader / SPI\njava.util.ServiceLoader]

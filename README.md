@@ -1,4 +1,4 @@
-# GuicedEE Inject
+# Guiced Inject
 
 [![Build](https://github.com/GuicedEE/GuicedInjection/actions/workflows/maven-publish.yml/badge.svg)](https://github.com/GuicedEE/GuicedInjection/actions/workflows/maven-publish.yml)
 [![Maven Central](https://img.shields.io/maven-central/v/guiced.net/inject)](https://github.com/GuicedEE/GuicedInjection)
@@ -8,7 +8,7 @@
 ![Guice 7](https://img.shields.io/badge/Guice-7%2B-green)
 ![Vert.X 5](https://img.shields.io/badge/Vert.x-5%2B-green)
 
-The **runtime engine** for [GuicedEE](https://github.com/GuicedEE).
+The **runtime engine** for [Guiced](https://github.com/GuicedEE).
 This is the library you add to your application — it wires together the [Client SPI](https://github.com/GuicedEE/Client), performs classpath scanning, creates the Guice injector, and manages the full startup/shutdown lifecycle.
 
 Built on [Google Guice](https://github.com/google/guice) · JPMS module `com.guicedee.guicedinjection` · Java 25+

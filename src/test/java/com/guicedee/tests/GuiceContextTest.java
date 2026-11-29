@@ -1,4 +1,3 @@
-
 package com.guicedee.tests;
 
 import com.guicedee.client.*;
@@ -11,18 +10,14 @@ import org.junit.jupiter.api.Test;
  */
 public class GuiceContextTest {
 
-	@BeforeAll
-	public static void pre() {
-		//LogFactory.configureConsoleColourOutput(Level.FINE);
-		GuiceContext.instance()
-		            .getConfig()
-		            .setServiceLoadWithClassPath(true);
-	}
+    @BeforeAll
+    public static void pre() {
+        // LogFactory.configureConsoleColourOutput(Level.FINE);
+        GuiceContext.instance().getConfig().setServiceLoadWithClassPath(true);
+    }
 
-	@Test
-	public void testInjection() {
-		IGuiceContext
-				.getContext().inject();
-	}
-
+    @Test
+    public void testInjection() {
+        IGuiceContext.getContext().inject();
+    }
 }

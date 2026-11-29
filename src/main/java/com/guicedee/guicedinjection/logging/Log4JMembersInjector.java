@@ -3,10 +3,9 @@ package com.guicedee.guicedinjection.logging;
 import com.google.common.base.Strings;
 import com.google.inject.MembersInjector;
 import com.guicedee.guicedinjection.InjectLogger;
+import java.lang.reflect.Field;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
-
-import java.lang.reflect.Field;
 
 /**
  * Injects a Log4j {@link Logger} into fields annotated with {@link InjectLogger}.
@@ -27,7 +26,9 @@ public class Log4JMembersInjector<T> implements MembersInjector<T> {
         this.field = field;
         this.injectLogger = field.getAnnotation(InjectLogger.class);
         String configuredName = com.guicedee.client.Environment.resolveAnnotationValue(injectLogger.value());
-        String logName = Strings.isNullOrEmpty(configuredName) ? field.getDeclaringClass().getCanonicalName() : configuredName;
+        String logName = Strings.isNullOrEmpty(configuredName)
+                ? field.getDeclaringClass().getCanonicalName()
+                : configuredName;
         this.logger = LogManager.getLogger(logName);
         field.setAccessible(true);
     }
@@ -44,5 +45,4 @@ public class Log4JMembersInjector<T> implements MembersInjector<T> {
             throw new RuntimeException(e);
         }
     }
-
 }

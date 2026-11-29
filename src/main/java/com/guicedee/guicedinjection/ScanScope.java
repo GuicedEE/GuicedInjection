@@ -14,16 +14,23 @@ public final class ScanScope {
     private ScanScope() {}
 
     public static String mode() {
-        String value = Environment.getSystemPropertyOrEnvironment("GUICEDEE_SCAN_SCOPE", "registered").trim().toLowerCase(Locale.ROOT);
+        String value = Environment.getSystemPropertyOrEnvironment("GUICEDEE_SCAN_SCOPE", "registered")
+                .trim()
+                .toLowerCase(Locale.ROOT);
         if (!Set.of("registered", "application", "all").contains(value))
             throw new IllegalArgumentException("GUICEDEE_SCAN_SCOPE must be registered, application or all");
         return value;
     }
 
     /** Apply sources to a fresh graph. Metadata flags and exclusions remain the caller's responsibility. */
-    public static ClassGraph configure(ClassGraph graph, String mode, boolean inclusionsEnabled,
-                                       Collection<String> modules, Collection<String> jars,
-                                       Collection<Class<?>> anchors, boolean ignoreParents) {
+    public static ClassGraph configure(
+            ClassGraph graph,
+            String mode,
+            boolean inclusionsEnabled,
+            Collection<String> modules,
+            Collection<String> jars,
+            Collection<Class<?>> anchors,
+            boolean ignoreParents) {
         if (!Set.of("registered", "application", "all").contains(mode))
             throw new IllegalArgumentException("Unknown scan scope: " + mode);
         if (mode.equals("all") || (mode.equals("registered") && !inclusionsEnabled))
@@ -36,12 +43,14 @@ public final class ScanScope {
         for (Class<?> anchor : anchors) {
             Module module = anchor.getModule();
             if (module.isNamed()) {
-                if (module.getLayer() == null) throw new IllegalArgumentException("Scan root has no module layer: " + anchor.getName());
+                if (module.getLayer() == null)
+                    throw new IllegalArgumentException("Scan root has no module layer: " + anchor.getName());
                 names.add(module.getName());
                 layers.add(module.getLayer());
             } else {
                 var source = anchor.getProtectionDomain().getCodeSource();
-                if (source == null) throw new IllegalArgumentException("Scan root has no code source: " + anchor.getName());
+                if (source == null)
+                    throw new IllegalArgumentException("Scan root has no code source: " + anchor.getName());
                 String location = normalize(source.getLocation().toExternalForm());
                 if (classpathOwners.containsKey(location) && classpathOwners.get(location) != anchor.getClassLoader())
                     throw new IllegalArgumentException("Independent classloaders contain the same source " + location
@@ -56,7 +65,9 @@ public final class ScanScope {
                 names.add(mainModule);
                 layers.add(ModuleLayer.boot());
             } else if (anchors.isEmpty()) {
-                throw new IllegalArgumentException("Application scan scope requires registerModule(Main.class) for a classpath or embedded launch");
+                throw new IllegalArgumentException(
+                        "Application scan scope requires registerModule(Main.class) for a classpath or embedded"
+                                + " launch");
             }
         }
         // An enabled but empty legacy inclusion list never meant 'scan nothing'.
@@ -68,25 +79,32 @@ public final class ScanScope {
         for (ModuleLayer layer : layers) collectLayers(layer, ignoreParents, visible);
         Set<String> visibleNames = new HashSet<>();
         Map<String, Module> owners = new HashMap<>();
-        List<Pattern> requestedPatterns = names.stream().map(ScanScope::modulePattern).toList();
-        for (ModuleLayer layer : visible) for (Module module : layer.modules()) {
-            visibleNames.add(module.getName());
-            if (requestedPatterns.stream().noneMatch(pattern -> pattern.matcher(module.getName()).matches())) continue;
-            Module previous = owners.putIfAbsent(module.getName(), module);
-            if (previous != null && previous != module)
-                throw new IllegalArgumentException("Independent layers contain the same module " + module.getName()
-                        + "; use separate scans per namespace or exclude parent layers");
-        }
+        List<Pattern> requestedPatterns =
+                names.stream().map(ScanScope::modulePattern).toList();
+        for (ModuleLayer layer : visible)
+            for (Module module : layer.modules()) {
+                visibleNames.add(module.getName());
+                if (requestedPatterns.stream()
+                        .noneMatch(pattern -> pattern.matcher(module.getName()).matches())) continue;
+                Module previous = owners.putIfAbsent(module.getName(), module);
+                if (previous != null && previous != module)
+                    throw new IllegalArgumentException("Independent layers contain the same module " + module.getName()
+                            + "; use separate scans per namespace or exclude parent layers");
+            }
 
         // Module acceptance does not filter classpath entries. Only enable the latter when requested.
-        List<String> classpathNames = names.stream().filter(name -> name.contains("*") || name.contains("?") || !visibleNames.contains(name)).toList();
+        List<String> classpathNames = names.stream()
+                .filter(name -> name.contains("*") || name.contains("?") || !visibleNames.contains(name))
+                .toList();
         if (!names.isEmpty()) {
-            graph.enableNonSystemModules().enableModuleLayers(layers.toArray(ModuleLayer[]::new))
+            graph.enableNonSystemModules()
+                    .enableModuleLayers(layers.toArray(ModuleLayer[]::new))
                     .acceptModules(names.toArray(String[]::new));
             if (ignoreParents) graph.ignoreParentModuleLayers();
         }
         if (!locations.isEmpty() || !classpathNames.isEmpty() || !jars.isEmpty()) {
-            List<Pattern> modulePatterns = classpathNames.stream().map(ScanScope::modulePattern).toList();
+            List<Pattern> modulePatterns =
+                    classpathNames.stream().map(ScanScope::modulePattern).toList();
             List<Pattern> jarPatterns = jars.stream().map(ScanScope::jarPattern).toList();
             Map<String, Boolean> accepted = new ConcurrentHashMap<>();
             if (!locations.isEmpty()) graph.enableClasspathEntries(locations);
@@ -95,12 +113,16 @@ public final class ScanScope {
                 String path = normalize(entry);
                 if (locations.contains(path)) return true;
                 String leaf = path.substring(path.lastIndexOf('/') + 1);
-                if (jarPatterns.stream().anyMatch(pattern -> pattern.matcher(leaf).matches())) return true;
+                if (jarPatterns.stream()
+                        .anyMatch(pattern -> pattern.matcher(leaf).matches())) return true;
                 if (modulePatterns.isEmpty()) return false;
                 try {
                     // Descriptor inspection only; no classpath bytecode scan or class loading.
-                    return ModuleFinder.of(Path.of(path)).findAll().stream().anyMatch(reference ->
-                            modulePatterns.stream().anyMatch(pattern -> pattern.matcher(reference.descriptor().name()).matches()));
+                    return ModuleFinder.of(Path.of(path)).findAll().stream()
+                            .anyMatch(reference -> modulePatterns.stream()
+                                    .anyMatch(pattern -> pattern.matcher(
+                                                    reference.descriptor().name())
+                                            .matches()));
                 } catch (java.lang.module.FindException | java.nio.file.InvalidPathException unnamedEntry) {
                     // An unrelated legacy classpath entry need not be a valid JPMS module.
                     // Explicit anchors/JAR patterns above still support such entries.
@@ -115,11 +137,14 @@ public final class ScanScope {
         graph.enableClasspath().enableNonSystemModules();
         Set<ModuleLayer> layers = new LinkedHashSet<>();
         for (Class<?> anchor : anchors) {
-            if (anchor.getModule().getLayer() != null) layers.add(anchor.getModule().getLayer());
+            if (anchor.getModule().getLayer() != null)
+                layers.add(anchor.getModule().getLayer());
             else if (anchor.getProtectionDomain().getCodeSource() != null)
-                graph.enableClasspathEntries(anchor.getProtectionDomain().getCodeSource().getLocation());
+                graph.enableClasspathEntries(
+                        anchor.getProtectionDomain().getCodeSource().getLocation());
         }
-        if (!layers.isEmpty()) graph.enableModuleLayers(layers.toArray(ModuleLayer[]::new)).enableDetectedModuleLayers();
+        if (!layers.isEmpty())
+            graph.enableModuleLayers(layers.toArray(ModuleLayer[]::new)).enableDetectedModuleLayers();
         if (ignoreParents) graph.ignoreParentModuleLayers();
         return graph;
     }
@@ -140,7 +165,8 @@ public final class ScanScope {
 
     private static Pattern jarPattern(String glob) {
         StringBuilder regex = new StringBuilder();
-        for (char c : glob.toCharArray()) regex.append(c == '*' ? ".*" : c == '?' ? "." : Pattern.quote(String.valueOf(c)));
+        for (char c : glob.toCharArray())
+            regex.append(c == '*' ? ".*" : c == '?' ? "." : Pattern.quote(String.valueOf(c)));
         return Pattern.compile(regex.toString());
     }
 
@@ -154,7 +180,8 @@ public final class ScanScope {
                 else regex.append("(?:[^.]+\\.)*");
             } else {
                 if (i > 0 && !parts[i - 1].equals("**")) regex.append("\\.");
-                for (char c : parts[i].toCharArray()) regex.append(c == '*' ? "[^.]*" : c == '?' ? "[^.]" : Pattern.quote(String.valueOf(c)));
+                for (char c : parts[i].toCharArray())
+                    regex.append(c == '*' ? "[^.]*" : c == '?' ? "[^.]" : Pattern.quote(String.valueOf(c)));
                 if (i + 1 < parts.length - 1 && parts[i + 1].equals("**")) regex.append("\\.");
             }
         }

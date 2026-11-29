@@ -1,28 +1,25 @@
 package com.guicedee.tests;
 
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
 import com.guicedee.client.IGuiceContext;
 import com.guicedee.guicedinjection.GuiceContext;
 import org.junit.jupiter.api.Test;
 
-import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertTrue;
-
 class ClassGraphMigrationTest {
-    @Deprecated
-    private static class Fixture {
-        private String hidden;
-
-        private void hiddenMethod() {
-        }
-    }
-
     @Test
     void visibilityOptionsEnableTheirRequiredMetadataOnTheModulePath() {
         IGuiceContext.registerModuleForScanning.add(getClass().getModule().getName());
         var context = GuiceContext.instance();
-        context.getConfig().setClasspathScanning(true).setAnnotationScanning(true)
-                .setIgnoreClassVisibility(true).setIgnoreFieldVisibility(true).setIgnoreMethodVisibility(true)
-                .setFieldInfo(false).setMethodInfo(false);
+        context.getConfig()
+                .setClasspathScanning(true)
+                .setAnnotationScanning(true)
+                .setIgnoreClassVisibility(true)
+                .setIgnoreFieldVisibility(true)
+                .setIgnoreMethodVisibility(true)
+                .setFieldInfo(false)
+                .setMethodInfo(false);
         try {
             context.inject();
             var info = context.getScanResult().getClassInfo(Fixture.class.getName());
@@ -33,5 +30,12 @@ class ClassGraphMigrationTest {
         } finally {
             context.destroy();
         }
+    }
+
+    @Deprecated
+    private static class Fixture {
+        private String hidden;
+
+        private void hiddenMethod() {}
     }
 }

@@ -1,4 +1,4 @@
-GuicedEE Inject - Sequence: SPI Discovery & Module Loading
+Guiced Inject - Sequence: SPI Discovery & Module Loading
 
 ```mermaid
 sequenceDiagram

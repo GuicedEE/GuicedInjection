@@ -11,10 +11,10 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 /** Direct-injection process fixture: includes the real JVM shutdown hook. */
 public final class ShutdownLifecycleProbe {
-    static String mode;
     static final AtomicInteger closed = new AtomicInteger();
     static final CountDownLatch entered = new CountDownLatch(1), release = new CountDownLatch(1);
     static final Object resource = new Object();
+    static String mode;
     static volatile boolean dependencyResolved;
 
     public static void main(String[] args) throws Exception {
@@ -39,11 +39,17 @@ public final class ShutdownLifecycleProbe {
         });
         try {
             if (mode.equals("startup-failure")) {
-                try { context.inject(); throw new AssertionError("Startup failure accepted"); }
-                catch (RuntimeException expected) { }
+                try {
+                    context.inject();
+                    throw new AssertionError("Startup failure accepted");
+                } catch (RuntimeException expected) {
+                }
             } else {
                 context.inject();
-                context.getLoadingFinished().toCompletionStage().toCompletableFuture().get(5, TimeUnit.SECONDS);
+                context.getLoadingFinished()
+                        .toCompletionStage()
+                        .toCompletableFuture()
+                        .get(5, TimeUnit.SECONDS);
             }
             if (mode.equals("concurrent")) {
                 var first = CompletableFuture.runAsync(context::destroy);
@@ -61,8 +67,11 @@ public final class ShutdownLifecycleProbe {
             context.destroy();
             if (closed.get() != 1) throw new AssertionError("Cleanup repeated: " + closed.get());
             if (context.existingInjector().isPresent()) throw new AssertionError("Injector retained after shutdown");
-            try { IGuiceContext.get(Object.class); throw new AssertionError("Stopped injector restarted"); }
-            catch (IllegalStateException expected) { }
+            try {
+                IGuiceContext.get(Object.class);
+                throw new AssertionError("Stopped injector restarted");
+            } catch (IllegalStateException expected) {
+            }
             if (closed.get() != 1) throw new AssertionError("Injection triggered another cleanup");
             System.out.println("PROBE_OK " + mode);
             // Do not remove the hook or its fixture: natural JVM exit must also be harmless.

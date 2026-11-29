@@ -1,4 +1,4 @@
-GuicedEE Inject — C4 Level 2 (Container)
+Guiced Inject — C4 Level 2 (Container)
 
 ```mermaid
 flowchart TB
@@ -6,7 +6,7 @@ flowchart TB
     App[Application Code]
   end
 
-  subgraph GEI[GuicedEE Inject]
+  subgraph GEI[Guiced Inject]
     Scanner[Classpath Scanners\nPackage + File Contents]
     SPI[Service Loader / SPI]
     Registry[Module/Binders Registry]

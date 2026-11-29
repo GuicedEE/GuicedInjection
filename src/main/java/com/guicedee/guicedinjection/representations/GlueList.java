@@ -1,4 +1,5 @@
-package com.guicedee.guicedinjection.representations; /**
+package com.guicedee.guicedinjection.representations;
+/**
  * Copyright 2015 Ertuğrul Çetin
  * <p>
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -13,6 +14,9 @@ package com.guicedee.guicedinjection.representations; /**
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+import static java.lang.Math.abs;
+import static java.lang.Math.max;
+import static java.lang.Math.min;
 
 import java.io.IOException;
 import java.io.ObjectInputStream;
@@ -29,11 +33,6 @@ import java.util.List;
 import java.util.ListIterator;
 import java.util.NoSuchElementException;
 import java.util.Objects;
-
-import static java.lang.Math.abs;
-import static java.lang.Math.max;
-import static java.lang.Math.min;
-
 
 /**
  * GlueList is a brand new List implementation which is way faster than ArrayList and LinkedList.
@@ -78,22 +77,18 @@ import static java.lang.Math.min;
  */
 public class GlueList<T> extends AbstractList<T> implements List<T>, Cloneable, Serializable {
 
+    private static final int DEFAULT_CAPACITY = 10;
+    private static final int MAX_ARRAY_SIZE = Integer.MAX_VALUE - 8;
     transient Node<T> first;
     transient Node<T> last;
-
     /**
      * The size of the list
      */
     int size;
-
     /**
      * The initial capacity of the list
      */
     int initialCapacity;
-
-    private static final int DEFAULT_CAPACITY = 10;
-
-    private static final int MAX_ARRAY_SIZE = Integer.MAX_VALUE - 8;
 
     /**
      * Creates a GlueList with the default initial capacity.
@@ -209,12 +204,17 @@ public class GlueList<T> extends AbstractList<T> implements List<T>, Cloneable, 
             node = newNode;
         }
 
-        //if it is last and has extra space for element...
+        // if it is last and has extra space for element...
         if (node == last && node.elementData.length - node.elementDataPointer > 0) {
 
             int nodeArrIndex = index - node.startingIndex;
 
-            System.arraycopy(node.elementData, nodeArrIndex, node.elementData, nodeArrIndex + 1, node.elementDataPointer - nodeArrIndex);
+            System.arraycopy(
+                    node.elementData,
+                    nodeArrIndex,
+                    node.elementData,
+                    nodeArrIndex + 1,
+                    node.elementDataPointer - nodeArrIndex);
 
             node.elementData[nodeArrIndex] = element;
 
@@ -230,7 +230,12 @@ public class GlueList<T> extends AbstractList<T> implements List<T>, Cloneable, 
 
             int nodeArrIndex = index - node.startingIndex;
 
-            System.arraycopy(node.elementData, nodeArrIndex, newElementData, nodeArrIndex + 1, node.elementDataPointer - nodeArrIndex);
+            System.arraycopy(
+                    node.elementData,
+                    nodeArrIndex,
+                    newElementData,
+                    nodeArrIndex + 1,
+                    node.elementDataPointer - nodeArrIndex);
 
             newElementData[nodeArrIndex] = element;
 
@@ -829,12 +834,197 @@ public class GlueList<T> extends AbstractList<T> implements List<T>, Cloneable, 
         return new Itr();
     }
 
+    /**
+     * Returns a list iterator over the elements in this list, starting at the specified position.
+     *
+     * @param index index of the first element to be returned from the list iterator
+     * @return a list iterator starting at the specified position
+     */
+    @Override
+    public ListIterator<T> listIterator(int index) {
+
+        checkPositionIndex(index);
+
+        return new ListItr(index);
+    }
+
+    private void checkPositionIndex(int index) {
+
+        if (!(index >= 0 && index <= size)) {
+            throw new ArrayIndexOutOfBoundsException(index);
+        }
+    }
+
+    /**
+     * Returns a list iterator over the elements in this list starting at index 0.
+     *
+     * @return a list iterator over the elements in this list
+     */
+    @Override
+    public ListIterator<T> listIterator() {
+        return new ListItr(0);
+    }
+
+    /**
+     * Returns the number of elements in this list.
+     *
+     * @return the number of elements in this list
+     */
+    @Override
+    public int size() {
+        return size;
+    }
+
+    /**
+     * Returns a shallow copy of this list.
+     *
+     * @return a clone of this list
+     */
+    @SuppressWarnings("unchecked")
+    @Override
+    public Object clone() {
+
+        try {
+            GlueList<T> clone = (GlueList<T>) super.clone();
+
+            clone.first = clone.last = null;
+
+            int capacity = min(MAX_ARRAY_SIZE, max(clone.size, max(clone.initialCapacity, DEFAULT_CAPACITY)));
+
+            Node<T> initNode = new Node<>(null, null, 0, capacity);
+
+            clone.initialCapacity = capacity;
+
+            clone.first = clone.last = initNode;
+
+            clone.modCount = 0;
+            clone.size = 0;
+
+            for (Node<T> node = first; node != null; node = node.next) {
+
+                for (int i = 0; i < node.elementDataPointer; i++) {
+                    clone.add(node.elementData[i]);
+                }
+            }
+
+            return clone;
+        } catch (CloneNotSupportedException e) {
+            throw new InternalError();
+        }
+    }
+
+    /**
+     * Save the state of the GlueList instance to a stream (that is, serialize it).
+     *
+     * @param s the stream
+     * @throws IOException if an I/O error occurs
+     */
+    private void writeObject(ObjectOutputStream s) throws IOException {
+
+        int expectedModCount = modCount;
+
+        s.defaultWriteObject();
+
+        s.writeInt(size);
+
+        for (Node<T> node = first; node != null; node = node.next) {
+            for (int i = 0; i < node.elementDataPointer; i++) {
+                s.writeObject(node.elementData[i]);
+            }
+        }
+
+        if (modCount != expectedModCount) {
+            throw new ConcurrentModificationException();
+        }
+    }
+
+    /**
+     * Reconstitute the GlueList instance from a stream (that is, deserialize it).
+     *
+     * @param s the stream
+     * @throws IOException if an I/O error occurs
+     * @throws ClassNotFoundException if the class of a serialized object could not be found
+     */
+    @SuppressWarnings("unchecked")
+    private void readObject(ObjectInputStream s) throws IOException, ClassNotFoundException {
+
+        clear();
+
+        s.defaultReadObject();
+
+        int size = s.readInt();
+
+        for (int i = 0; i < size; i++) {
+            last.add((T) s.readObject());
+        }
+    }
+
+    static class Node<T> {
+
+        Node<T> pre;
+        Node<T> next;
+
+        int listSize;
+
+        int startingIndex;
+        int endingIndex;
+
+        T[] elementData;
+        int elementDataPointer;
+
+        @SuppressWarnings("unchecked")
+        Node(Node<T> pre, Node<T> next, int listSize) {
+            this.pre = pre;
+            this.next = next;
+            this.listSize = listSize;
+            this.elementData = (T[]) new Object[listSize >>> 1];
+            this.startingIndex = listSize;
+            this.endingIndex = listSize + elementData.length - 1;
+        }
+
+        Node(Node<T> pre, Node<T> next, int listSize, int initialCapacity) {
+            this.pre = pre;
+            this.next = next;
+            this.listSize = listSize;
+            this.elementData = createElementData(initialCapacity);
+            this.startingIndex = listSize;
+            this.endingIndex = listSize + elementData.length - 1;
+        }
+
+        @SuppressWarnings("unchecked")
+        T[] createElementData(int capacity) {
+
+            if (capacity == 0 || capacity == 1) {
+                return (T[]) new Object[DEFAULT_CAPACITY];
+            } else if (capacity > 1) {
+                return (T[]) new Object[capacity];
+            } else {
+                throw new IllegalArgumentException("Illegal Capacity: " + capacity);
+            }
+        }
+
+        boolean isAddable() {
+            return elementDataPointer < elementData.length;
+        }
+
+        void add(T element) {
+            elementData[elementDataPointer++] = element;
+        }
+
+        @Override
+        public String toString() {
+            return String.format(
+                    "[sIndex: %d - eIndex: %d | elementDataPointer: %d | elementDataLength: %d]",
+                    startingIndex, endingIndex, elementDataPointer, elementData.length);
+        }
+    }
+
     private class Itr implements Iterator<T> {
 
         Node<T> node = first;
 
-        int i = 0;//inner-array index
-        int j = 0;//total index -> cursor
+        int i = 0; // inner-array index
+        int j = 0; // total index -> cursor
 
         int lastReturn = -1;
 
@@ -859,7 +1049,7 @@ public class GlueList<T> extends AbstractList<T> implements List<T>, Cloneable, 
                 throw new ConcurrentModificationException();
             }
 
-            if (j == 0) {// it's for listIterator.when node becomes null.
+            if (j == 0) { // it's for listIterator.when node becomes null.
                 node = first;
                 elementDataPointer = node.elementDataPointer;
                 i = 0;
@@ -909,37 +1099,6 @@ public class GlueList<T> extends AbstractList<T> implements List<T>, Cloneable, 
                 throw new ConcurrentModificationException();
             }
         }
-    }
-
-    /**
-     * Returns a list iterator over the elements in this list, starting at the specified position.
-     *
-     * @param index index of the first element to be returned from the list iterator
-     * @return a list iterator starting at the specified position
-     */
-    @Override
-    public ListIterator<T> listIterator(int index) {
-
-        checkPositionIndex(index);
-
-        return new ListItr(index);
-    }
-
-    private void checkPositionIndex(int index) {
-
-        if (!(index >= 0 && index <= size)) {
-            throw new ArrayIndexOutOfBoundsException(index);
-        }
-    }
-
-    /**
-     * Returns a list iterator over the elements in this list starting at index 0.
-     *
-     * @return a list iterator over the elements in this list
-     */
-    @Override
-    public ListIterator<T> listIterator() {
-        return new ListItr(0);
     }
 
     private class ListItr extends Itr implements ListIterator<T> {
@@ -1051,159 +1210,6 @@ public class GlueList<T> extends AbstractList<T> implements List<T>, Cloneable, 
             } catch (IndexOutOfBoundsException e) {
                 throw new ConcurrentModificationException();
             }
-        }
-    }
-
-    /**
-     * Returns the number of elements in this list.
-     *
-     * @return the number of elements in this list
-     */
-    @Override
-    public int size() {
-        return size;
-    }
-
-    /**
-     * Returns a shallow copy of this list.
-     *
-     * @return a clone of this list
-     */
-    @SuppressWarnings("unchecked")
-    @Override
-    public Object clone() {
-
-        try {
-            GlueList<T> clone = (GlueList<T>) super.clone();
-
-            clone.first = clone.last = null;
-
-            int capacity = min(MAX_ARRAY_SIZE, max(clone.size, max(clone.initialCapacity, DEFAULT_CAPACITY)));
-
-            Node<T> initNode = new Node<>(null, null, 0, capacity);
-
-            clone.initialCapacity = capacity;
-
-            clone.first = clone.last = initNode;
-
-            clone.modCount = 0;
-            clone.size = 0;
-
-            for (Node<T> node = first; node != null; node = node.next) {
-
-                for (int i = 0; i < node.elementDataPointer; i++) {
-                    clone.add(node.elementData[i]);
-                }
-            }
-
-            return clone;
-        } catch (CloneNotSupportedException e) {
-            throw new InternalError();
-        }
-    }
-
-    /**
-     * Save the state of the GlueList instance to a stream (that is, serialize it).
-     *
-     * @param s the stream
-     * @throws IOException if an I/O error occurs
-     */
-    private void writeObject(ObjectOutputStream s) throws IOException {
-
-        int expectedModCount = modCount;
-
-        s.defaultWriteObject();
-
-        s.writeInt(size);
-
-        for (Node<T> node = first; node != null; node = node.next) {
-            for (int i = 0; i < node.elementDataPointer; i++) {
-                s.writeObject(node.elementData[i]);
-            }
-        }
-
-        if (modCount != expectedModCount) {
-            throw new ConcurrentModificationException();
-        }
-    }
-
-
-    /**
-     * Reconstitute the GlueList instance from a stream (that is, deserialize it).
-     *
-     * @param s the stream
-     * @throws IOException if an I/O error occurs
-     * @throws ClassNotFoundException if the class of a serialized object could not be found
-     */
-    @SuppressWarnings("unchecked")
-    private void readObject(ObjectInputStream s) throws IOException, ClassNotFoundException {
-
-        clear();
-
-        s.defaultReadObject();
-
-        int size = s.readInt();
-
-        for (int i = 0; i < size; i++) {
-            last.add((T) s.readObject());
-        }
-    }
-
-    static class Node<T> {
-
-        Node<T> pre;
-        Node<T> next;
-
-        int listSize;
-
-        int startingIndex;
-        int endingIndex;
-
-        T[] elementData;
-        int elementDataPointer;
-
-        @SuppressWarnings("unchecked")
-        Node(Node<T> pre, Node<T> next, int listSize) {
-            this.pre = pre;
-            this.next = next;
-            this.listSize = listSize;
-            this.elementData = (T[]) new Object[listSize >>> 1];
-            this.startingIndex = listSize;
-            this.endingIndex = listSize + elementData.length - 1;
-        }
-
-        Node(Node<T> pre, Node<T> next, int listSize, int initialCapacity) {
-            this.pre = pre;
-            this.next = next;
-            this.listSize = listSize;
-            this.elementData = createElementData(initialCapacity);
-            this.startingIndex = listSize;
-            this.endingIndex = listSize + elementData.length - 1;
-        }
-
-        @SuppressWarnings("unchecked")
-        T[] createElementData(int capacity) {
-
-            if (capacity == 0 || capacity == 1) {
-                return (T[]) new Object[DEFAULT_CAPACITY];
-            } else if (capacity > 1) {
-                return (T[]) new Object[capacity];
-            } else {
-                throw new IllegalArgumentException("Illegal Capacity: " + capacity);
-            }
-        }
-
-        boolean isAddable() {
-            return elementDataPointer < elementData.length;
-        }
-
-        void add(T element) {
-            elementData[elementDataPointer++] = element;
-        }
-
-        @Override
-        public String toString() {
-            return String.format("[sIndex: %d - eIndex: %d | elementDataPointer: %d | elementDataLength: %d]", startingIndex, endingIndex, elementDataPointer, elementData.length);
         }
     }
 }

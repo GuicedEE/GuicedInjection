@@ -1,7 +1,7 @@
-Architecture Foundations — Stage 1 (GuicedEE Inject)
+Architecture Foundations — Stage 1 (Guiced Inject)
 
 Scope and goals
-- Library scope: Provide Guice-based dependency injection and SPI-driven module/binder discovery for the GuicedEE ecosystem, including URL handler extension, logging bootstrap, and job service orchestration. Forward-only change policy applies; adapters (e.g., Vert.x) remain optional.
+- Library scope: Provide Guice-based dependency injection and SPI-driven module/binder discovery for the Guiced ecosystem, including URL handler extension, logging bootstrap, and job service orchestration. Forward-only change policy applies; adapters (e.g., Vert.x) remain optional.
 - Architecture stance: Specification-Driven Design with Documentation-as-Code. All diagrams live under docs/architecture/ as Mermaid sources.
 
 Architecture overview (links)
@@ -23,13 +23,13 @@ Trust boundaries and threat model summary
 Dependency and integration map
 ```mermaid
 flowchart LR
-  HostApp[Host Application] -->|uses| GuicedEE[GuicedEE Inject]
-  GuicedEE -->|builds on| Guice[Google Guice]
-  GuicedEE -->|configures| Log4j[Log4j2]
-  GuicedEE -->|discovers| SPI[java.util.ServiceLoader providers]
-  GuicedEE -->|optional| Vertx[Vert.x 5 Adapter]
-  GuicedEE -->|provides| URLHandler[JRT URLStreamHandlerProvider]
-  GuicedEE -->|exposes| Jobs[Job Service (virtual threads)]
+  HostApp[Host Application] -->|uses| Guiced[Guiced Inject]
+  Guiced -->|builds on| Guice[Google Guice]
+  Guiced -->|configures| Log4j[Log4j2]
+  Guiced -->|discovers| SPI[java.util.ServiceLoader providers]
+  Guiced -->|optional| Vertx[Vert.x 5 Adapter]
+  Guiced -->|provides| URLHandler[JRT URLStreamHandlerProvider]
+  Guiced -->|exposes| Jobs[Job Service (virtual threads)]
 ```
 
 Interaction/data flow notes
@@ -42,6 +42,6 @@ Interaction/data flow notes
 - Job service lifecycle: executor provisioning, task submission, and shutdown hooks for virtual-thread pools (see docs/architecture/sequence-job-service.md).
 
 Glossary composition plan (topic-first)
-- Authoritative topic glossary: GLOSSARY.md (root, topic-first) with links to Rules Repository glossaries (GuicedEE core/client/vertx, JSpecify, Fluent API, Java 25).
+- Authoritative topic glossary: GLOSSARY.md (root, topic-first) with links to Rules Repository glossaries (Guiced core/client/vertx, JSpecify, Fluent API, Java 25).
 - Host projects should link to this glossary and copy only enforced prompt-alignment mappings; avoid duplicating definitions already covered by topic glossaries.
 - Update glossary entries when new SPI types or configuration surfaces are added; reference architecture diagrams for context anchors.

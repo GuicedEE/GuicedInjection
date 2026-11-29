@@ -1,4 +1,4 @@
-GuicedEE Inject - Sequence: Logger Injection Flow
+Guiced Inject - Sequence: Logger Injection Flow
 
 ```mermaid
 sequenceDiagram

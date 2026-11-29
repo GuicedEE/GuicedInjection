@@ -1,4 +1,4 @@
-GuicedEE Inject - Sequence: Job Service Lifecycle
+Guiced Inject - Sequence: Job Service Lifecycle
 
 ```mermaid
 sequenceDiagram
