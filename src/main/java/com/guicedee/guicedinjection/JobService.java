@@ -51,9 +51,11 @@ public class JobService implements IGuicePreDestroy<JobService> {
      * Singleton instance for static access outside of Guice injection.
      */
     public static final JobService INSTANCE = new JobService();
+
     @Getter
     @Setter
     private static long defaultWaitTime = 120;
+
     @Getter
     @Setter
     private static TimeUnit defaultWaitUnit = TimeUnit.SECONDS;

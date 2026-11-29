@@ -77,6 +77,7 @@ public class GuiceContext<J extends GuiceContext<J>> implements IGuiceContext {
      * The building injector
      */
     public static boolean buildingInjector = false;
+
     private static Logger log;
     /**
      * Default/root logging level used for the Log4j2 root logger. Can be overridden statically via
@@ -272,6 +273,7 @@ public class GuiceContext<J extends GuiceContext<J>> implements IGuiceContext {
      * If the scan should run async
      */
     private boolean async = true;
+
     private volatile Thread shutdownOwner;
     /**
      * Creates a new Guice context. Not necessary
