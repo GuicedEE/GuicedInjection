@@ -12,8 +12,9 @@ module guice.injection.tests {
             com.google.guice,
             com.guicedee.vertx;
 
-    uses com.guicedee.client.services.config.IGuiceScanJarExclusions;
-    uses com.guicedee.client.services.config.IGuiceScanModuleExclusions;
+    uses com.guicedee.client.services.config.IGuiceScanModuleInclusions;
+    provides com.guicedee.client.services.config.IGuiceScanModuleInclusions with
+            com.guicedee.tests.discovery.DiscoveryLifecycleProbe.ModuleInclusions;
 
     requires transitive com.guicedee.guicedinjection;
     requires static lombok;

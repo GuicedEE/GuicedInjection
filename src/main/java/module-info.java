@@ -28,15 +28,10 @@ module com.guicedee.guicedinjection {
     uses IGuicePostStartup;
     uses IPathContentsScanner;
     uses IPathContentsRejectListScanner;
-    uses IGuiceScanModuleExclusions;
     uses IGuiceScanModuleInclusions;
     uses IPackageRejectListScanner;
-    uses IGuiceScanJarExclusions;
-    uses IGuiceScanJarInclusions;
     uses Log4JConfigurator;
 
-    provides IGuiceScanJarExclusions with
-            com.guicedee.guicedinjection.implementations.GuiceDefaultModuleExclusions;
     provides IGuiceModule with
             com.guicedee.guicedinjection.injections.ContextBinderGuice;
     provides IGuiceProvider with

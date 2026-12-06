@@ -15,7 +15,6 @@ import org.junit.jupiter.api.Test;
 public class IGuiceConfigTest implements IGuiceConfigurator<IGuiceConfigTest> {
     @BeforeEach
     public void setUp() {
-        // Surefire gives this class a fresh JVM. A destroyed context cannot restart.
         // Lifecycle probes in this test module run in their own explicit harness.
         IGuiceContext.getAllLoadedServices()
                 .put(com.guicedee.client.services.lifecycle.IGuicePostStartup.class, java.util.Set.of());
@@ -25,6 +24,7 @@ public class IGuiceConfigTest implements IGuiceConfigurator<IGuiceConfigTest> {
     public void testConfig() {
         // LogFactory.configureConsoleColourOutput(Level.FINE);
         GuiceContext.instance().loadIGuiceConfigs().add(new IGuiceConfigTest());
+        IGuiceContext.registerModule(IGuiceConfigTest.class);
         IGuiceContext.getContext().inject();
         GuiceConfig config = IGuiceContext.get(GuiceConfig.class);
         config = GuiceContext.instance().getConfig();
@@ -42,7 +42,6 @@ public class IGuiceConfigTest implements IGuiceConfigurator<IGuiceConfigTest> {
     @Override
     public IGuiceConfig configure(IGuiceConfig config) {
         config.setIgnoreMethodVisibility(true)
-                .setExcludeModulesAndJars(true)
                 .setExcludePaths(true)
                 .setAllowPaths(true)
                 .setIncludePackages(true)

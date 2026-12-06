@@ -42,7 +42,6 @@ public class DiscoveryLifecycleProbe {
         boolean spi = readiness || args[0].equals("failure") || args[0].equals("spi");
         System.setProperty("GUICEDEE_READINESS_FIXTURE", String.valueOf(readiness));
         System.setProperty("GUICEDEE_DISCOVERY_MODE", spi ? "spi" : "scan");
-        if (args[0].equals("application")) System.setProperty("GUICEDEE_SCAN_SCOPE", "application");
         System.setProperty("GUICEDEE_DISCOVERY_FAIL", String.valueOf(args[0].equals("failure")));
         var context = GuiceContext.instance();
         // The classpath test artifact also registers unrelated legacy configurator fixtures.
@@ -57,6 +56,10 @@ public class DiscoveryLifecycleProbe {
         if (!failure && !args[0].equals("spi")) context.getConfig().setServiceLoadWithClassPath(false);
         if (args[0].equals("registered"))
             com.guicedee.client.IGuiceContext.registerModule(DiscoveryLifecycleProbe.class);
+        if (args[0].equals("inclusions")) {
+            System.setProperty("GUICEDEE_TEST_MODULE_INCLUSION", "true");
+            System.setProperty("GUICEDEE_SCAN_INCLUDE_MODULES", "com.guicedee.client");
+        }
         if (args[0].equals("missing")) com.guicedee.client.IGuiceContext.registerModule("missing.application.module");
         try {
             if (failure) {
@@ -139,11 +142,12 @@ public class DiscoveryLifecycleProbe {
                         throw new AssertionError("SPI mode discovered an unregistered class");
                 } else {
                     if (context.getScanner() == null) throw new AssertionError("Scanner fallback was not exercised");
-                    if (!args[0].equals("scan")) {
-                        var scan = context.getScanResult();
-                        if (scan.getClasspathURIs().size() != 1)
-                            throw new AssertionError("Restricted scan leaked locations: " + scan.getClasspathURIs());
-                    }
+                    var modules = context.getScanResult().getModuleReferences().stream()
+                            .map(reference -> reference.descriptor().name()).collect(java.util.stream.Collectors.toSet());
+                    var expected = args[0].equals("inclusions")
+                            ? Set.of("guice.injection.tests", "com.guicedee.client")
+                            : Set.of("guice.injection.tests");
+                    if (!modules.equals(expected)) throw new AssertionError("Unexpected module scan: " + modules);
                     String scannedReply = vertx.eventBus()
                             .<String>request("scan.only", "ping")
                             .toCompletionStage()
@@ -157,6 +161,13 @@ public class DiscoveryLifecycleProbe {
             System.out.println("DISCOVERY_OK " + args[0]);
         } finally {
             context.destroy();
+        }
+    }
+
+    public static class ModuleInclusions implements
+            com.guicedee.client.services.config.IGuiceScanModuleInclusions<ModuleInclusions> {
+        public Set<String> includeModules() {
+            return Boolean.getBoolean("GUICEDEE_TEST_MODULE_INCLUSION") ? Set.of("guice.injection.tests") : Set.of();
         }
     }
 

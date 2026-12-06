@@ -19,6 +19,11 @@ class ShutdownLifecycleTest {
     }
 
     @Test
+    void restartCreatesANewInjectorAndRunsCleanupOncePerLifecycle() throws Exception {
+        probe("restart");
+    }
+
+    @Test
     void concurrentShutdownCleansUpOnce() throws Exception {
         probe("concurrent");
     }
@@ -64,7 +69,7 @@ class ShutdownLifecycleTest {
             assertEquals(0, process.exitValue(), "Probe failed: " + output);
             var lines = Files.readAllLines(output);
             assertTrue(lines.contains("PROBE_OK " + mode), "Assertions not reached: " + output);
-            assertEquals(1, Collections.frequency(lines, "CLEANUP"), "JVM hook repeated cleanup: " + output);
+            assertEquals(mode.equals("restart") ? 2 : 1, Collections.frequency(lines, "CLEANUP"), "JVM hook repeated cleanup: " + output);
         } finally {
             if (process.isAlive()) {
                 process.destroyForcibly();

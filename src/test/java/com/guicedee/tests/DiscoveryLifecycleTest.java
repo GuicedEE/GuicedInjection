@@ -44,8 +44,8 @@ class DiscoveryLifecycleTest {
     }
 
     @Test
-    void classpathRegistrationLimitsActualStartupSources() throws Exception {
-        probe("registered", true);
+    void spiAndEnvironmentIncludeOnlyTheirNamedModules() throws Exception {
+        probe("inclusions");
     }
 
     @Test

@@ -21,9 +21,9 @@ public final class FrameworkLifecycleProbe {
         if (mode.equals("registered-discovery")) {
             var context = GuiceContext.instance();
             context.getConfig().setServiceLoadWithClassPath(true);
-            var providers = context.loadJarRejectScanners();
+            var providers = context.loadModuleInclusionScanners();
             var expected =
-                    ServiceLoader.load(com.guicedee.client.services.config.IGuiceScanJarExclusions.class).stream()
+                    ServiceLoader.load(com.guicedee.client.services.config.IGuiceScanModuleInclusions.class).stream()
                             .map(ServiceLoader.Provider::type)
                             .collect(java.util.stream.Collectors.toSet());
             var actual = providers.stream().map(Object::getClass).collect(java.util.stream.Collectors.toSet());

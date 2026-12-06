@@ -76,7 +76,7 @@ public class GuiceContext<J extends GuiceContext<J>> implements IGuiceContext {
     /**
      * The building injector
      */
-    public static boolean buildingInjector = false;
+    public static volatile boolean buildingInjector = false;
 
     private static Logger log;
     /**
@@ -253,10 +253,17 @@ public class GuiceContext<J extends GuiceContext<J>> implements IGuiceContext {
         }
     }
 
-    private final CompletableFuture<Void> loadingFinished = new CompletableFuture<>();
-    private final java.util.concurrent.atomic.AtomicBoolean shutdownStarted =
-            new java.util.concurrent.atomic.AtomicBoolean();
-    private final CompletableFuture<Void> shutdownFinished = new CompletableFuture<>();
+    // Asynchronous callbacks keep the lifecycle they belong to across destroy/restart.
+    private static final class Lifecycle {
+        final CompletableFuture<Void> ready = new CompletableFuture<>();
+        final CompletableFuture<Void> stopped = new CompletableFuture<>();
+        volatile boolean stopping;
+        Thread shutdownOwner;
+    }
+
+    private volatile Lifecycle lifecycle = new Lifecycle();
+    private boolean shutdownHookInstalled;
+    private boolean jvmStopping;
     /**
      * The physical injector for the JVM container
      */
@@ -274,7 +281,6 @@ public class GuiceContext<J extends GuiceContext<J>> implements IGuiceContext {
      */
     private boolean async = true;
 
-    private volatile Thread shutdownOwner;
     /**
      * Creates a new Guice context. Not necessary
      */
@@ -465,99 +471,112 @@ public class GuiceContext<J extends GuiceContext<J>> implements IGuiceContext {
      * Await {@link #getLoadingFinished()} to observe asynchronous startup success or failure.
      */
     public Injector inject() {
-        // Cleanup hooks may resolve the running injector, but no caller may
-        // recreate it after terminal cleanup has cleared its resources.
-        if (shutdownStarted.get() && injector == null) throw new IllegalStateException("Guice context is stopped");
-        if (GuiceContext.buildingInjector) {
-            log.error("💥 The injector is being called recursively during build. Place such actions in a"
-                    + " IGuicePostStartup or use the IGuicePreStartup Service Loader.");
-            new IllegalStateException("The injector is being called recursively during build. Place such actions in a"
-                            + " IGuicePostStartup or use the IGuicePreStartup Service Loader.")
-                    .printStackTrace();
-            System.exit(1);
+        Injector active = injector;
+        return active != null ? active : start(true);
+    }
+
+    @Override
+    public Injector injectorForLookup() {
+        Injector active = injector;
+        if (active != null) return active;
+        if (buildingInjector) throw new IllegalStateException("Injector lookup during startup");
+        return start(false);
+    }
+
+    private synchronized Injector start(boolean allowRestart) {
+        if (injector != null) return injector;
+        if (jvmStopping) throw new IllegalStateException("JVM shutdown is in progress");
+        if (buildingInjector) throw new IllegalStateException("Recursive injector creation during startup");
+        if (lifecycle.stopping) {
+            if (!allowRestart || !lifecycle.stopped.isDone()) throw new IllegalStateException("Guice context is stopped");
+            lifecycle = new Lifecycle();
         }
-        if (GuiceContext.instance().injector == null) {
-            try {
-                GuiceContext.buildingInjector = true;
-                LocalDateTime start = LocalDateTime.now();
-                log.info("🚀 Starting up Guice Context and initializing dependency injection framework");
-                StartupDiagnostics.measure("configuration", () -> {
-                    loadConfiguration();
+        Lifecycle current = lifecycle;
+        try {
+            GuiceContext.buildingInjector = true;
+            LocalDateTime start = LocalDateTime.now();
+            log.info("🚀 Starting up Guice Context and initializing dependency injection framework");
+            StartupDiagnostics.measure("configuration", () -> {
+                loadConfiguration();
+                return null;
+            });
+            if (GuiceContext.instance().getConfig().isPathScanning()
+                    || GuiceContext.instance().getConfig().isClasspathScanning()) {
+                StartupDiagnostics.measure("discovery", () -> {
+                    loadScanner();
                     return null;
                 });
-                if (GuiceContext.instance().getConfig().isPathScanning()
-                        || GuiceContext.instance().getConfig().isClasspathScanning()) {
-                    StartupDiagnostics.measure("discovery", () -> {
-                        loadScanner();
-                        return null;
-                    });
-                }
-                StartupDiagnostics.measure("pre-startup", () -> {
-                    loadPreStartups();
-                    return null;
-                });
-
-                List<com.google.inject.Module> cModules = new ArrayList<>(modules);
-                Set<? extends IGuiceModule> iGuiceModules =
-                        StartupDiagnostics.measure("guice-module-discovery", this::loadIGuiceModules);
-                cModules.addAll(
-                        iGuiceModules.stream().filter(IGuiceModule::enabled).toList());
-                if (StartupDiagnostics.enabled()) cModules.add(StartupDiagnostics.provisionModule());
-
-                // cModules.add(new GuiceInjectorModule());
-                log.debug("📋 Dependency injection modules prepared for initialization: {} modules", cModules.size());
-                if (log.isTraceEnabled()) {
-                    log.trace("🔍 Detailed module list: {}", Arrays.toString(cModules.toArray()));
-                }
-
-                log.info("🔧 Creating Guice injector with {} modules", cModules.size());
-                GuiceContext.instance().injector =
-                        StartupDiagnostics.measure("guice-create-injector", () -> Guice.createInjector(cModules));
-                log.debug("✅ Guice injector created successfully");
-                GuiceContext.buildingInjector = false;
-                GuiceContext.instance().loadPreDestroyServices();
-                log.debug("🛡️ Pre-destroy services registered for shutdown handling");
-                GuiceContext.instance()
-                        .loadPostStartups()
-                        .onItem()
-                        .invoke((handler) -> {
-                            LocalDateTime end = LocalDateTime.now();
-                            log.info(
-                                    "🎉 Dependency injection system initialized successfully in {}ms - All services"
-                                            + " loaded and ready",
-                                    ChronoUnit.MILLIS.between(start, end));
-                            GuiceContext.instance().loadPreDestroyServices();
-                        })
-                        .subscribe()
-                        .with(
-                                a -> {
-                                    log.trace("Subscription for post startups completed - " + a);
-                                },
-                                failure -> {
-                                    loadingFinished.completeExceptionally(failure);
-                                    log.error("Post-startup initialization failed", failure);
-                                });
-                Runtime.getRuntime().addShutdownHook(new Thread() {
-                    public void run() {
-                        GuiceContext.instance().destroy();
-                    }
-                });
-
-            } catch (Throwable e) {
-                GuiceContext.buildingInjector = false;
-                log.error(
-                        "💥 Critical failure during dependency injection system initialization: {}", e.getMessage(), e);
-                loadingFinished.completeExceptionally(e);
-                try {
-                    destroy();
-                } catch (Throwable cleanup) {
-                    e.addSuppressed(cleanup);
-                }
-                throw new RuntimeException("Unable to boot Guice Injector", e);
             }
+            StartupDiagnostics.measure("pre-startup", () -> {
+                loadPreStartups();
+                return null;
+            });
+
+            List<com.google.inject.Module> cModules = new ArrayList<>(modules);
+            Set<? extends IGuiceModule> iGuiceModules =
+                    StartupDiagnostics.measure("guice-module-discovery", this::loadIGuiceModules);
+            cModules.addAll(
+                    iGuiceModules.stream().filter(IGuiceModule::enabled).toList());
+            if (StartupDiagnostics.enabled()) cModules.add(StartupDiagnostics.provisionModule());
+
+            // cModules.add(new GuiceInjectorModule());
+            log.debug("📋 Dependency injection modules prepared for initialization: {} modules", cModules.size());
+            if (log.isTraceEnabled()) {
+                log.trace("🔍 Detailed module list: {}", Arrays.toString(cModules.toArray()));
+            }
+
+            log.info("🔧 Creating Guice injector with {} modules", cModules.size());
+            GuiceContext.instance().injector =
+                    StartupDiagnostics.measure("guice-create-injector", () -> Guice.createInjector(cModules));
+            log.debug("✅ Guice injector created successfully");
+            GuiceContext.buildingInjector = false;
+            GuiceContext.instance().loadPreDestroyServices();
+            log.debug("🛡️ Pre-destroy services registered for shutdown handling");
+            GuiceContext.instance()
+                    .loadPostStartups(current)
+                    .onItem()
+                    .invoke((handler) -> {
+                        LocalDateTime end = LocalDateTime.now();
+                        log.info(
+                                "🎉 Dependency injection system initialized successfully in {}ms - All services"
+                                        + " loaded and ready",
+                                ChronoUnit.MILLIS.between(start, end));
+                    })
+                    .subscribe()
+                    .with(
+                            a -> {
+                                log.trace("Subscription for post startups completed - " + a);
+                            },
+                            failure -> {
+                                current.ready.completeExceptionally(failure);
+                                log.error("Post-startup initialization failed", failure);
+                            });
+            if (!shutdownHookInstalled) {
+                Thread hook = new Thread(this::stopOnJvmExit, "guicedee-shutdown");
+                hook.setContextClassLoader(GuiceContext.class.getClassLoader());
+                Runtime.getRuntime().addShutdownHook(hook);
+                shutdownHookInstalled = true;
+            }
+        } catch (Throwable e) {
+            GuiceContext.buildingInjector = false;
+            log.error(
+                    "💥 Critical failure during dependency injection system initialization: {}", e.getMessage(), e);
+            current.ready.completeExceptionally(e);
+            try {
+                destroy();
+            } catch (Throwable cleanup) {
+                e.addSuppressed(cleanup);
+            }
+            throw new RuntimeException("Unable to boot Guice Injector", e);
         }
-        GuiceContext.buildingInjector = false;
-        return GuiceContext.instance().injector;
+        return injector;
+    }
+
+    private void stopOnJvmExit() {
+        synchronized (this) {
+            jvmStopping = true;
+        }
+        destroy();
     }
 
     void writeStartupDiagnostics() {
@@ -565,17 +584,27 @@ public class GuiceContext<J extends GuiceContext<J>> implements IGuiceContext {
     }
 
     /**
-     * Terminal, exactly-once cleanup for direct injection and process launchers alike.
+     * Exactly-once cleanup for the current injector lifecycle.
      * Concurrent callers await cleanup; cleanup reentering on its owning thread returns.
      */
     @SuppressWarnings("unused")
     public void destroy() {
-        if (!shutdownStarted.compareAndSet(false, true)) {
-            if (shutdownOwner != Thread.currentThread()) shutdownFinished.join();
+        Lifecycle current = lifecycle;
+        boolean alreadyStopping;
+        synchronized (this) {
+            alreadyStopping = current.stopping;
+            if (!alreadyStopping) {
+                current.shutdownOwner = Thread.currentThread();
+                current.stopping = true;
+            } else if (current.shutdownOwner == Thread.currentThread()) {
+                return;
+            }
+        }
+        if (alreadyStopping) {
+            current.stopped.join();
             return;
         }
-        shutdownOwner = Thread.currentThread();
-        loadingFinished.completeExceptionally(new IllegalStateException("Guice context is stopping"));
+        current.ready.completeExceptionally(new IllegalStateException("Guice context is stopping"));
         try {
             log.info("🛑 Starting Guice Context shutdown and resource cleanup");
             Stopwatch shutdownStopwatch = Stopwatch.createStarted();
@@ -616,19 +645,21 @@ public class GuiceContext<J extends GuiceContext<J>> implements IGuiceContext {
                 log.debug("✅ Scan result resources released");
             }
 
-            // Clear all references
-            GuiceContext.instance().scanResult = null;
-            GuiceContext.instance().scanner = null;
-            GuiceContext.instance().injector = null;
-            GuiceContext.configured = false;
-            GuiceContext.config.reset();
-            IGuiceContext.getAllLoadedServices().clear();
-            IGuiceContext.scanRoots.clear();
-
             shutdownStopwatch.stop();
             log.info("🎉 Guice Context shutdown completed in {}ms", shutdownStopwatch.elapsed(TimeUnit.MILLISECONDS));
         } finally {
-            shutdownFinished.complete(null);
+            synchronized (this) {
+                scanResult = null;
+                scanner = null;
+                injector = null;
+                configured = false;
+                config.reset();
+                IGuiceContext.getAllLoadedServices().clear();
+                IGuiceContext.loaderClasses.clear();
+                IGuiceContext.scanRoots.clear();
+                current.shutdownOwner = null;
+                current.stopped.complete(null);
+            }
         }
     }
 
@@ -710,50 +741,12 @@ public class GuiceContext<J extends GuiceContext<J>> implements IGuiceContext {
     }
 
     /**
-     * Returns a complete list of jar exclusions for scanning.
-     *
-     * @return an array of jar names to exclude
-     */
-    @SuppressWarnings("unchecked")
-    private String[] getJarsExclusionList() {
-        Set<String> strings = new TreeSet<>();
-        Set<IGuiceScanJarExclusions> exclusions = loadJarRejectScanners();
-        if (exclusions.iterator().hasNext()) {
-            for (IGuiceScanJarExclusions exclusion : exclusions) {
-                Set<String> searches = exclusion.excludeJars();
-                strings.addAll(searches);
-            }
-            log.trace("IGuiceScanJarExclusions - {}", strings.toString());
-        }
-        return strings.toArray(new String[0]);
-    }
-
-    /**
-     * Returns a complete list of jar inclusions for scanning.
-     *
-     * @return an array of jar names to include
-     */
-    @SuppressWarnings("unchecked")
-    private String[] getJarsInclusionList() {
-        Set<String> strings = new TreeSet<>();
-        Set<IGuiceScanJarInclusions> exclusions = loadJarInclusionScanners();
-        if (exclusions.iterator().hasNext()) {
-            for (IGuiceScanJarInclusions exclusion : exclusions) {
-                Set<String> searches = exclusion.includeJars();
-                strings.addAll(searches);
-            }
-            log.trace("IGuiceScanJarExclusions - {}", strings.toString());
-        }
-        return strings.toArray(new String[0]);
-    }
-
-    /**
      * Returns a future that completes when post-startup services finish.
      *
      * @return a future completed when startup has fully finished
      */
     public Future<Void> getLoadingFinished() {
-        return Future.fromCompletionStage(loadingFinished);
+        return Future.fromCompletionStage(lifecycle.ready);
     }
 
     /**
@@ -797,7 +790,7 @@ public class GuiceContext<J extends GuiceContext<J>> implements IGuiceContext {
                 if (scanResult.getModuleReferences().isEmpty()
                         && scanResult.getClasspathURIs().isEmpty())
                     throw new IllegalStateException(
-                            "No scan sources matched; check registered module names, application roots and exclusions");
+                            "No scan sources matched; check registered module names and layers");
                 if (log.isTraceEnabled()) {
                     log.trace(
                             "🔍 Scan details - Async: {}, Thread count: {}",
@@ -869,24 +862,8 @@ public class GuiceContext<J extends GuiceContext<J>> implements IGuiceContext {
      */
     private ClassGraph configureScanner(ClassGraph graph) {
         log.trace("🔧 Beginning ClassGraph scanner configuration");
-        String scope = ScanScope.mode();
-        boolean bounded = config.isIncludeModuleAndJars() || scope.equals("application");
-        var includedModules = bounded ? Arrays.asList(getModulesInclusionsList()) : List.<String>of();
-        var includedJars = bounded ? Arrays.asList(getJarsInclusionList()) : List.<String>of();
         graph = ScanScope.configure(
-                graph,
-                scope,
-                config.isIncludeModuleAndJars(),
-                includedModules,
-                includedJars,
-                IGuiceContext.scanRoots,
-                config.isExcludeParentModules());
-        log.debug(
-                "Scan scope: {}, registered modules: {}, roots: {}, JAR patterns: {}",
-                scope,
-                includedModules,
-                IGuiceContext.scanRoots.stream().map(Class::getName).toList(),
-                includedJars);
+                graph, getModulesInclusionsList(), IGuiceContext.scanModules, config.isExcludeParentModules());
         int configurationCount = 0;
         if (config.isAllowPaths()) {
             String[] paths = getPathsList();
@@ -906,14 +883,6 @@ public class GuiceContext<J extends GuiceContext<J>> implements IGuiceContext {
             }
         }
 
-        // Classpath JARs can coexist with modules on every supported JDK.
-        if (config.isExcludeModulesAndJars()) {
-            String[] jars = getJarsExclusionList();
-            if (jars.length != 0) graph.rejectJars(jars);
-            String[] modules = getModulesExclusionList();
-            if (modules.length != 0) graph.rejectModules(modules);
-        }
-        // Explicit application boundary; absent means retain full discovery.
         String scanPackages = getSystemPropertyOrEnvironment("GUICEDEE_SCAN_PACKAGES", "");
         if (!scanPackages.isBlank()) {
             graph.acceptPackages(Arrays.stream(scanPackages.split(","))
@@ -1056,45 +1025,18 @@ public class GuiceContext<J extends GuiceContext<J>> implements IGuiceContext {
         return strings.toArray(new String[0]);
     }
 
-    /**
-     * Returns a complete list of module exclusions for scanning.
-     *
-     * @return an array of module names to exclude
-     */
-    @SuppressWarnings("unchecked")
-    private String[] getModulesExclusionList() {
-        Set<String> strings = new TreeSet<>();
-        Set<IGuiceScanModuleExclusions> exclusions =
-                getLoader(IGuiceScanModuleExclusions.class, true, ServiceLoader.load(IGuiceScanModuleExclusions.class));
-        if (exclusions.iterator().hasNext()) {
-            for (IGuiceScanModuleExclusions<?> exclusion : exclusions) {
-                Set<String> searches = exclusion.excludeModules();
-                strings.addAll(searches);
-            }
-            log.trace("IGuiceScanModuleExclusions - {}", strings.toString());
-        }
-        return strings.toArray(new String[0]);
+    private Set<String> getModulesInclusionsList() {
+        Set<String> names = new TreeSet<>(registerModuleForScanning);
+        for (IGuiceScanModuleInclusions<?> provider : loadModuleInclusionScanners())
+            names.addAll(provider.includeModules());
+        String configured = getSystemPropertyOrEnvironment("GUICEDEE_SCAN_INCLUDE_MODULES", "");
+        Arrays.stream(configured.split(",")).map(String::trim).filter(name -> !name.isEmpty()).forEach(names::add);
+        return names;
     }
 
-    /**
-     * Returns a complete list of module inclusions for scanning.
-     *
-     * @return an array of module names to include
-     */
-    @SuppressWarnings("unchecked")
-    private String[] getModulesInclusionsList() {
-        Set<String> strings = new TreeSet<>();
-        strings.addAll(registerModuleForScanning);
-        Set<IGuiceScanModuleInclusions> exclusions =
-                getLoader(IGuiceScanModuleInclusions.class, true, ServiceLoader.load(IGuiceScanModuleInclusions.class));
-        if (exclusions.iterator().hasNext()) {
-            for (IGuiceScanModuleInclusions<?> exclusion : exclusions) {
-                Set<String> searches = exclusion.includeModules();
-                strings.addAll(searches);
-            }
-            log.trace("IGuiceScanModuleInclusions - {}", strings.toString());
-        }
-        return strings.toArray(new String[0]);
+    /** Loads registered module inclusion providers without starting the scanner. */
+    public Set<IGuiceScanModuleInclusions> loadModuleInclusionScanners() {
+        return getLoader(IGuiceScanModuleInclusions.class, true, ServiceLoader.load(IGuiceScanModuleInclusions.class));
     }
 
     /**
@@ -1214,7 +1156,7 @@ public class GuiceContext<J extends GuiceContext<J>> implements IGuiceContext {
      *
      * @return a {@link Uni} that completes when all post-startup services have finished
      */
-    private Uni<Boolean> loadPostStartups() {
+    private Uni<Boolean> loadPostStartups(Lifecycle current) {
         log.debug("🚀 Initializing post-startup services");
         Stopwatch totalStopwatch = Stopwatch.createStarted();
         long postStartupStarted = StartupDiagnostics.begin();
@@ -1232,7 +1174,7 @@ public class GuiceContext<J extends GuiceContext<J>> implements IGuiceContext {
                 .iterable(groupedStartups.entrySet())
                 .onItem()
                 .transformToUniAndConcatenate(entry -> {
-                    if (shutdownStarted.get())
+                    if (current.stopping)
                         return Uni.createFrom().failure(new IllegalStateException("Guice context is stopping"));
                     int sortOrder = entry.getKey();
                     List<IGuicePostStartup<?>> group = entry.getValue();
@@ -1253,6 +1195,8 @@ public class GuiceContext<J extends GuiceContext<J>> implements IGuiceContext {
                                         long hookStarted = StartupDiagnostics.begin();
                                         vertx.runOnContext(v -> {
                                             try {
+                                                if (current.stopping)
+                                                    throw new IllegalStateException("Guice context is stopping");
                                                 postLoadResult
                                                         .invoke(a -> log.trace("✅ Completed postload : "
                                                                 + startup.getClass()
@@ -1313,14 +1257,14 @@ public class GuiceContext<J extends GuiceContext<J>> implements IGuiceContext {
                 .replaceWith(true)
                 .onItem()
                 .invoke(ignored -> {
-                    if (shutdownStarted.get()) throw new IllegalStateException("Guice context is stopping");
+                    if (current.stopping) throw new IllegalStateException("Guice context is stopping");
                     StartupDiagnostics.end("post-startup", postStartupStarted, true);
-                    loadingFinished.complete(null);
+                    current.ready.complete(null);
                 })
                 .onFailure()
                 .invoke(failure -> {
                     StartupDiagnostics.end("post-startup", postStartupStarted, false);
-                    loadingFinished.completeExceptionally(failure);
+                    current.ready.completeExceptionally(failure);
                 })
                 .eventually(() -> {
                     totalStopwatch.stop();
@@ -1356,24 +1300,6 @@ public class GuiceContext<J extends GuiceContext<J>> implements IGuiceContext {
     public Set<IPathContentsRejectListScanner> loadPathRejectScanners() {
         return getLoader(
                 IPathContentsRejectListScanner.class, true, ServiceLoader.load(IPathContentsRejectListScanner.class));
-    }
-
-    /**
-     * Loads the service list of jar reject scanners.
-     *
-     * @return the set of jar exclusion scanners
-     */
-    public Set<IGuiceScanJarExclusions> loadJarRejectScanners() {
-        return getLoader(IGuiceScanJarExclusions.class, true, ServiceLoader.load(IGuiceScanJarExclusions.class));
-    }
-
-    /**
-     * Loads the service list of jar inclusion scanners.
-     *
-     * @return the set of jar inclusion scanners
-     */
-    public Set<IGuiceScanJarInclusions> loadJarInclusionScanners() {
-        return getLoader(IGuiceScanJarInclusions.class, true, ServiceLoader.load(IGuiceScanJarInclusions.class));
     }
 
     /**

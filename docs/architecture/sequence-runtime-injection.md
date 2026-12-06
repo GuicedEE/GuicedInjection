@@ -29,22 +29,20 @@ sequenceDiagram
     end
     App-->>Guice: Request injections & start application
     App->>Boot: destroy() (explicit or JVM shutdown)
-    Boot->>Boot: Claim shutdown once for every caller
+    Boot->>Boot: Claim cleanup once per lifecycle
     Boot->>Ad: Ordered cleanup with existing injector available
     Ad-->>Guice: Resolve already-running cleanup dependencies
     Boot->>Boot: Clear injector and scanner after cleanup
     App->>Boot: Later destroy() / JVM hook
     Boot-->>App: Await active cleanup or return when stopped
-    App->>Boot: Injection after shutdown
-    Boot-->>App: Reject restart of stopped context
+    App->>Boot: Explicit inject() after destroy() returns
+    Boot-->>App: Fresh injector and startup completion
 ```
 
 Notes
 - Package and file scanners contribute discoveries before injector creation.
 - ServiceLoader mediates discovery of scanners, binders, and modules.
 - Adapters (e.g., Vert.x) are optional and provided by sibling libraries.
-- Shutdown is terminal and idempotent for direct `inject()` callers as well as
-  process-launcher callers. Same-thread reentrant cleanup returns immediately;
-  concurrent callers await the original cleanup. Startup rollback uses this same
-  path. Cleanup can use the existing injector until all destroyers finish, but
-  cannot rebuild the injector after it has been cleared.
+- Each lifecycle has its own startup completion and pre-destroy hooks. Concurrent
+  shutdown callers await the same cleanup. Hooks can resolve existing bindings
+  during teardown. An explicit `inject()` after cleanup starts the next lifecycle.

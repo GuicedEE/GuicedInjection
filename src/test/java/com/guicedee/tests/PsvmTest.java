@@ -17,6 +17,7 @@ public class PsvmTest {
 
     public static void main(String[] args) {
         GuiceContext.instance().getConfig().setServiceLoadWithClassPath(true);
+        IGuiceContext.registerModule(PsvmTest.class);
         IGuiceContext.getContext().inject();
     }
 
@@ -26,6 +27,7 @@ public class PsvmTest {
         // Separate lifecycle probes must not become this test's startup hooks.
         IGuiceContext.getAllLoadedServices()
                 .put(com.guicedee.client.services.lifecycle.IGuicePostStartup.class, java.util.Set.of());
+        IGuiceContext.registerModule(PsvmTest.class);
         IGuiceContext.getContext().inject();
         GuiceContext.instance()
                 .getLoadingFinished()

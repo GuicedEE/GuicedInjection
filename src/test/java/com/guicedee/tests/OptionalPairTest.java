@@ -10,6 +10,7 @@ import org.junit.jupiter.api.Test;
 public class OptionalPairTest {
     @Test
     public void toStringTest() {
+        IGuiceContext.registerModule(OptionalPairTest.class);
         GlobalProperties global = IGuiceContext.get(GlobalProperties.class);
     }
 

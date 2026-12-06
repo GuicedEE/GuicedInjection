@@ -63,14 +63,6 @@ public class GuiceConfig<J extends GuiceConfig<J>> implements IGuiceConfig<J> {
      */
     private boolean classpathScanning;
     /**
-     * Excludes modules and jars from scanning - may and may not make it faster depending on your pc
-     */
-    private boolean excludeModulesAndJars = true;
-    /**
-     * Include module/jars from being loaded - uses ModuleInclusions for jdk9 and JarInclusions for jdk8
-     */
-    private boolean includeModuleAndJars;
-    /**
      * Excludes packages from scanning - excellent for minimizing path scanning on web application
      */
     private boolean excludePackages;
@@ -99,7 +91,7 @@ public class GuiceConfig<J extends GuiceConfig<J>> implements IGuiceConfig<J> {
     }
 
     /**
-     * Resets configuration flags to their defaults (safe module/JAR exclusions enabled).
+     * Resets configuration flags to their defaults.
      * Used during {@link GuiceContext#destroy()} to ensure a clean slate for re-initialization.
      *
      * @return this config for chaining
@@ -118,8 +110,6 @@ public class GuiceConfig<J extends GuiceConfig<J>> implements IGuiceConfig<J> {
         this.verbose = false;
         this.pathScanning = false;
         this.classpathScanning = false;
-        this.excludeModulesAndJars = true;
-        this.includeModuleAndJars = false;
         this.excludePackages = false;
         this.excludePaths = false;
         this.allowedPaths = false;
@@ -370,28 +360,6 @@ public class GuiceConfig<J extends GuiceConfig<J>> implements IGuiceConfig<J> {
         return (J) this;
     }
 
-    /**
-     * Returns whether module or jar exclusions are enabled.
-     *
-     * @return {@code true} when module/jar exclusion is enabled
-     */
-    @Override
-    public boolean isExcludeModulesAndJars() {
-        return excludeModulesAndJars;
-    }
-
-    /**
-     * Enables or disables module/jar exclusion during scanning.
-     *
-     * @param excludeModulesAndJars {@code true} to exclude modules/jars
-     * @return this config for chaining
-     */
-    @Override
-    @SuppressWarnings("unchecked")
-    public @org.jspecify.annotations.NonNull J setExcludeModulesAndJars(boolean excludeModulesAndJars) {
-        this.excludeModulesAndJars = excludeModulesAndJars;
-        return (J) this;
-    }
 
     /**
      * Returns whether path exclusions are enabled.
@@ -433,11 +401,9 @@ public class GuiceConfig<J extends GuiceConfig<J>> implements IGuiceConfig<J> {
                 + includePackages + ", verbose="
                 + verbose + ", pathScanning="
                 + pathScanning + ", classpathScanning="
-                + classpathScanning + ", excludeModulesAndJars="
-                + excludeModulesAndJars + ", excludePaths="
+                + classpathScanning + ", excludePaths="
                 + excludePaths + ", allowedPaths="
-                + allowedPaths + ", includeJarsAndModules="
-                + includeModuleAndJars + '}';
+                + allowedPaths + '}';
     }
 
     /**
@@ -485,27 +451,6 @@ public class GuiceConfig<J extends GuiceConfig<J>> implements IGuiceConfig<J> {
         return (J) this;
     }
 
-    /**
-     * Returns whether module/jar inclusion lists are enabled.
-     *
-     * @return {@code true} when module/jar inclusion is enabled
-     */
-    @Override
-    public boolean isIncludeModuleAndJars() {
-        return includeModuleAndJars;
-    }
-
-    /**
-     * Enables or disables module/jar inclusion lists during scanning.
-     *
-     * @param includeModuleAndJars {@code true} to include only listed modules/jars
-     * @return this config for chaining
-     */
-    @Override
-    public @org.jspecify.annotations.NonNull J setIncludeModuleAndJars(boolean includeModuleAndJars) {
-        this.includeModuleAndJars = includeModuleAndJars;
-        return (J) this;
-    }
 
     /**
      * Returns whether path scanning is enabled.

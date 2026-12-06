@@ -138,11 +138,11 @@ All pools are shut down automatically via `IGuicePreDestroy` when the context te
 
 ## 🔍 Classpath Scanner Configuration
 
-`GuiceContext` uses [ClassGraph 6.0.2](https://github.com/classgraph/classgraph/releases/tag/classgraph-6.0.2), requiring Java 25 or newer. See [application scan boundaries and module layers](SCAN_SCOPE.md) for exact source selection, executing-module mode and compatibility overrides.
+`GuiceContext` uses [ClassGraph 6.0.2](https://github.com/classgraph/classgraph/releases/tag/classgraph-6.0.2), requiring Java 25 or newer. See [application scan boundaries and module layers](SCAN_SCOPE.md) for registration and launch defaults.
 
 Core/Vert.x applications can opt into `GUICEDEE_DISCOVERY_MODE=spi` with complete `IGuiceDiscovery` registrations from `client`. This bypasses ClassGraph even when a legacy configurator enables scan flags. Scanning remains the compatibility default; raw scan consumers must be adapted before opting in. See `client/SPI_DISCOVERY.md` in the sibling module and [the measured comparison](benchmarks/SPI_DISCOVERY_RESULTS.md).
-The scanner explicitly enables the classpath and non-system modules. Metadata collection remains controlled by `GuiceConfig`;
-visibility options also enable the metadata they require. Package configuration reads directly declared annotations, while
+The scanner selects the included named modules. `GuiceConfig` controls metadata collection. Its
+visibility options enable the metadata they require. Package configuration reads directly declared annotations, while
 implementation and subclass discovery uses the transitive `getAll...` queries.
 
 ClassGraph 6 does not load classes. Use `com.guicedee.client.utils.ClassLoading.loadClass(classInfo)` to resolve a boot-layer
@@ -156,22 +156,15 @@ See the [upstream porting guide](https://github.com/classgraph/classgraph/wiki/P
 for the renamed metadata APIs and behavior changes.
 Control the scan scope with SPI interfaces — implement and register via `ServiceLoader` / JPMS `provides`:
 
-### Module & JAR filtering
+### Module inclusions
 
-| SPI Interface | Method | Purpose |
-|---|---|---|
-| `IGuiceScanModuleInclusions` | `includeModules()` | Modules to **include** |
-| `IGuiceScanModuleExclusions` | `excludeModules()` | Modules to **exclude** |
-| `IGuiceScanJarInclusions` | `includeJars()` | JAR filenames to **include** |
-| `IGuiceScanJarExclusions` | `excludeJars()` | JAR filenames to **exclude** |
+Register application modules before injection with `IGuiceContext.registerModule(Main.class)`. Libraries can contribute resolved module names through the inclusion SPI.
 
 ```java
-public class MyExclusions
-        implements IGuiceScanModuleExclusions<MyExclusions> {
-
+public class OrdersModuleInclusions implements IGuiceScanModuleInclusions<OrdersModuleInclusions> {
     @Override
-    public Set<String> excludeModules() {
-        return Set.of("java.sql", "jdk.crypto.ec");
+    public Set<String> includeModules() {
+        return Set.of("com.example.orders");
     }
 }
 ```
@@ -232,15 +225,13 @@ IGuicePreStartup  →  ClassGraph scan  →  Injector created  →  IGuicePostSt
 | `IGuicePreStartup` | Runs before scanning and injector creation |
 | `IGuicePostStartup` | Runs after the injector is ready |
 | `IGuicePreDestroy` | Cleanup on shutdown (e.g. `JobService`) |
-
-`GuiceContext.destroy()` stops the context exactly once for both direct injection
-and `GuiceApplication` entry points. Concurrent callers wait for that cleanup;
-same-thread reentrant calls return. The existing injector remains available to
-cleanup hooks until they finish. Subsequent shutdown calls are harmless, and
-injection after shutdown is rejected instead of restarting closed services.
-Failed synchronous startup uses the same ordered, terminal cleanup path.
 | `IGuiceConfigurator` | Configures `GuiceConfig` before scanning |
 | `Log4JConfigurator` | Customizes Log4j2 appenders/patterns at startup |
+
+`GuiceContext.destroy()` runs pre-destroy hooks once per injector lifecycle. Cleanup hooks can resolve dependencies from the outgoing injector. Repeated shutdown calls are idempotent, and concurrent shutdown callers wait for cleanup.
+
+After `destroy()` returns, call `inject()` on the same context to start a fresh injector and recreate Guice-scoped singletons. Await `getLoadingFinished()` after each start. Ordinary `IGuiceContext.get(...)` lookups on a stopped context require an explicit restart. Shutdown clears scan roots and resets scan options, so reapply any per-run scan setup before restarting. Startup rollback follows the same cleanup path.
+
 
 ## 🗺️ Module Graph
 
@@ -256,7 +247,7 @@ flowchart LR
 
 Module name: **`com.guicedee.guicedinjection`**
 
-The module declares `uses` for every scanner and lifecycle SPI, and provides default implementations for module/jar exclusions, the Guice context provider, and JRT URL handling. Audited infrastructure exclusions are enabled by default; see [scan exclusions and overrides](SCAN_EXCLUSIONS.md).
+The module declares `uses` for its scanner and lifecycle SPIs and supplies the Guice context provider and JRT URL handling.
 
 In non-JPMS environments, `META-INF/services` discovery still works.
 

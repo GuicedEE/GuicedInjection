@@ -1,6 +1,8 @@
 package com.guicedee.tests;
 
 import com.google.inject.AbstractModule;
+import com.google.inject.Injector;
+import com.google.inject.Scopes;
 import com.guicedee.client.IGuiceContext;
 import com.guicedee.client.services.lifecycle.*;
 import com.guicedee.guicedinjection.GuiceContext;
@@ -23,21 +25,18 @@ public final class ShutdownLifecycleProbe {
         var vertx = Vertx.vertx();
         var context = GuiceContext.instance();
         IGuiceContext.contexts.put("default", context);
-        context.getConfig().setClasspathScanning(false).setServiceLoadWithClassPath(false);
+        prepare(context, Set.of());
         var services = IGuiceContext.getAllLoadedServices();
-        services.put(IGuiceConfigurator.class, Set.of());
-        services.put(IGuicePreStartup.class, Set.of());
-        services.put(IGuiceModule.class, Set.of());
-        services.put(IGuicePostStartup.class, Set.of());
-        services.put(IGuicePreDestroy.class, Set.of(new Cleanup()));
         IGuiceContext.modules.add(new AbstractModule() {
             protected void configure() {
                 bind(Vertx.class).toInstance(vertx);
                 bind(Object.class).toInstance(resource);
+                bind(ScopedResource.class).in(Scopes.SINGLETON);
                 if (mode.equals("startup-failure")) addError("fixture-startup-failure");
             }
         });
         try {
+            Injector firstInjector = null;
             if (mode.equals("startup-failure")) {
                 try {
                     context.inject();
@@ -45,12 +44,13 @@ public final class ShutdownLifecycleProbe {
                 } catch (RuntimeException expected) {
                 }
             } else {
-                context.inject();
+                firstInjector = context.inject();
                 context.getLoadingFinished()
                         .toCompletionStage()
                         .toCompletableFuture()
                         .get(5, TimeUnit.SECONDS);
             }
+            ScopedResource firstResource = firstInjector == null ? null : firstInjector.getInstance(ScopedResource.class);
             if (mode.equals("concurrent")) {
                 var first = CompletableFuture.runAsync(context::destroy);
                 if (!entered.await(5, TimeUnit.SECONDS)) throw new AssertionError("Cleanup never entered");
@@ -73,12 +73,47 @@ public final class ShutdownLifecycleProbe {
             } catch (IllegalStateException expected) {
             }
             if (closed.get() != 1) throw new AssertionError("Injection triggered another cleanup");
+            if (mode.equals("restart")) {
+                prepare(context, Set.of(new SecondStartup()));
+                var second = context.inject();
+                if (second == firstInjector || context.inject() != second) throw new AssertionError("Wrong second injector");
+                var singleton = second.getInstance(ScopedResource.class);
+                if (singleton == firstResource || singleton != second.getInstance(ScopedResource.class))
+                    throw new AssertionError("Wrong singleton lifetime");
+                if (context.getLoadingFinished().isComplete()) throw new AssertionError("Reused first lifecycle readiness");
+                SecondStartup.ready.complete(true);
+                context.getLoadingFinished().toCompletionStage().toCompletableFuture().get(5, TimeUnit.SECONDS);
+                context.destroy();
+                context.destroy();
+                if (closed.get() != 2 || context.existingInjector().isPresent())
+                    throw new AssertionError("Second lifecycle did not clean up exactly once");
+            }
             System.out.println("PROBE_OK " + mode);
             // Do not remove the hook or its fixture: natural JVM exit must also be harmless.
         } finally {
             release.countDown();
             vertx.close().toCompletionStage().toCompletableFuture().get(5, TimeUnit.SECONDS);
         }
+    }
+
+    public static final class ScopedResource {}
+
+    public static final class SecondStartup implements IGuicePostStartup<SecondStartup> {
+        static final CompletableFuture<Boolean> ready = new CompletableFuture<>();
+
+        public java.util.List<io.smallrye.mutiny.Uni<Boolean>> postLoad() {
+            return java.util.List.of(io.smallrye.mutiny.Uni.createFrom().completionStage(ready));
+        }
+    }
+
+    private static void prepare(GuiceContext<?> context, Set<?> postStartup) {
+        context.getConfig().setClasspathScanning(false).setServiceLoadWithClassPath(false);
+        var services = IGuiceContext.getAllLoadedServices();
+        services.put(IGuiceConfigurator.class, Set.of());
+        services.put(IGuicePreStartup.class, Set.of());
+        services.put(IGuiceModule.class, Set.of());
+        services.put(IGuicePostStartup.class, postStartup);
+        services.put(IGuicePreDestroy.class, Set.of(new Cleanup()));
     }
 
     public static final class Cleanup implements IGuicePreDestroy<Cleanup> {

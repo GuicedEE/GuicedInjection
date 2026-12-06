@@ -18,6 +18,7 @@ public class GuiceContextTest {
 
     @Test
     public void testInjection() {
+        IGuiceContext.registerModule(GuiceContextTest.class);
         IGuiceContext.getContext().inject();
     }
 }

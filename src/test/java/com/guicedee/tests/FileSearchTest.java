@@ -17,12 +17,12 @@ public class FileSearchTest {
         GuiceContext.instance()
                 .getConfig()
                 .setPathScanning(true)
-                .setExcludeModulesAndJars(true)
                 .setExcludePackages(true)
                 .setExcludeParentModules(true);
 
         GuiceContext.instance().loadPathRejectScanners().add(new TestPathRejectScanner());
 
+        IGuiceContext.registerModule(FileSearchTest.class);
         IGuiceContext.getContext().inject();
 
         ResourceList resourceswithPattern = GuiceContext.instance()
