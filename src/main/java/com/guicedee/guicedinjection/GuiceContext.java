@@ -657,6 +657,8 @@ public class GuiceContext<J extends GuiceContext<J>> implements IGuiceContext {
                 IGuiceContext.getAllLoadedServices().clear();
                 IGuiceContext.loaderClasses.clear();
                 IGuiceContext.scanRoots.clear();
+                com.guicedee.client.utils.Discovery.clearRegistration();
+                com.guicedee.client.utils.JsonRepresentation.clearProvider();
                 current.shutdownOwner = null;
                 current.stopped.complete(null);
             }
