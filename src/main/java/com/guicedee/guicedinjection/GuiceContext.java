@@ -58,6 +58,65 @@ import org.apache.logging.log4j.core.layout.PatternLayout;
  * <p>
  * Use reflect() to access the class library, or inject() to get the injector for any instance
  *
+ * <h2>Same-JVM destroy and re-initialize contract</h2>
+ * The context is a JVM-wide singleton that can be destroyed and set up again any number of times
+ * in one process ("generations": A, then B, ...). Setup is {@link #inject()} (or
+ * {@link com.guicedee.guicedinjection.GuiceApplication#run(Runnable) GuiceApplication.run}); teardown is
+ * {@link #destroy()}.
+ * <p>
+ * <b>Guaranteed</b> (verified by {@code LifecycleResetContractTest}):
+ * <ul>
+ *   <li><b>Fresh generation.</b> After {@code destroy()} returns, {@link #existingInjector()} is empty and
+ *       the service cache, discovery state and {@link #getConfig() configuration} are reset. The next
+ *       {@code inject()} creates a new {@link Injector}, new singletons and a new readiness
+ *       ({@link #getLoadingFinished()}) that is not completed until that generation's post-startup
+ *       hooks complete. Configurators, Guice modules, pre/post-startup and pre-destroy hooks are
+ *       rediscovered; only generation B's are active. Configuration applied by caller code before
+ *       {@code inject()} must be applied again for each generation.</li>
+ *   <li><b>Stale handles.</b> An {@link Injector} or readiness {@link Future} obtained from generation A
+ *       keeps describing A: a completed A readiness stays completed, a pending A readiness fails with
+ *       "Guice context is stopping", and a late completion of A's asynchronous startup cannot complete or
+ *       fail B's readiness, start A's later startup groups, or run B's hooks. A's injector still
+ *       resolves A's own objects (it is not invalidated) but never B's. {@code destroy()} itself takes no
+ *       generation token and always acts on the current generation.</li>
+ *   <li><b>Exactly-once, ordered cleanup.</b> Each generation's {@link IGuicePreDestroy} hooks run exactly
+ *       once, ascending by {@code shutdownSortOrder()} then by class name; a hook that throws is logged
+ *       and the remaining hooks still run. Concurrent and repeated {@code destroy()} callers block
+ *       until the one running cleanup has finished, and then return; a hook calling {@code destroy()}
+ *       on the thread that runs the cleanup returns immediately. {@code destroy()} before any setup is
+ *       safe and idempotent (it runs the discovered hooks once against a context that never started).</li>
+ *   <li><b>Failure and retry.</b> A synchronous startup failure (pre-startup hook, Guice module, injector
+ *       creation) cleans the partial startup once, fails readiness and leaves the context ready for a
+ *       new {@code inject()} without an explicit {@code destroy()}. An asynchronous post-startup failure
+ *       fails readiness but leaves the injector running; call {@code destroy()} before retrying.</li>
+ *   <li><b>JVM shutdown hook.</b> One hook is registered by the first successful injector creation in the
+ *       process and is never re-registered. At JVM exit it destroys the current generation (if any) once,
+ *       waiting for a cleanup already in progress; generations destroyed earlier are not repeated.
+ *       Setup is refused once JVM shutdown has begun.</li>
+ *   <li><b>Concurrent setup.</b> Simultaneous {@code inject()} calls on a stopped context produce one
+ *       generation.</li>
+ * </ul>
+ * <b>Deliberately unsupported</b> concurrency behaviour:
+ * <ul>
+ *   <li><b>Setup during teardown is not queued.</b> While a cleanup is running, {@code inject()} and
+ *       {@code IGuiceContext.get(..)} from other threads return the departing injector (hooks need it); when
+ *       cleanup started before any setup, {@code inject()} fails fast with {@link IllegalStateException}
+ *       and lookups are refused. Neither waits for teardown nor schedules a restart: callers that need a
+ *       new generation must wait for {@code destroy()} to return before calling {@code inject()}.</li>
+ *   <li><b>No destroy timeout.</b> A pre-destroy hook that never returns blocks {@code destroy()}, every
+ *       concurrent {@code destroy()} caller (waiting is not interruptible) and the JVM shutdown hook; the
+ *       context cannot be re-initialized until it returns. Hooks must bound their own work.
+ *       {@link GuiceApplication#run(Runnable)} bounds only failed-startup cleanup.</li>
+ *   <li><b>{@code destroy()} during startup</b> waits for the synchronous part of an in-flight
+ *       {@code inject()} (injector creation) and then tears that generation down. Calling
+ *       {@code destroy()} or {@code inject()} from inside a pre-startup hook or module is not supported.</li>
+ *   <li><b>Caller-owned registrations</b> made through {@code IGuiceContext.registerModule(..)}, the
+ *       {@code IGuiceContext.modules} list and registered scan modules are owned by the caller and
+ *       deliberately survive {@code destroy()}; remove them before the next generation if they must not apply.</li>
+ *   <li>Several contexts in one JVM and per-generation injectors in parallel are not supported: there is one
+ *       active generation at a time.</li>
+ * </ul>
+ *
  * @param <J> The type of the GuiceContext
  * @author GedMarc
  * @version 1.0
@@ -469,6 +528,15 @@ public class GuiceContext<J extends GuiceContext<J>> implements IGuiceContext {
     /**
      * Returns the global injector, creating it and starting lifecycle work when needed.
      * Await {@link #getLoadingFinished()} to observe asynchronous startup success or failure.
+     * <p>
+     * After {@link #destroy()} this starts a new generation with a new injector, singletons and readiness.
+     * It is refused with {@link IllegalStateException} when a cleanup that started before any setup is
+     * still running, and when the JVM is shutting down. While a cleanup of a started generation is running
+     * it returns the departing injector and does not restart; wait for {@code destroy()} to return first.
+     * Concurrent callers on a stopped context share one new generation. See the class documentation.
+     *
+     * @return the injector of the current generation
+     * @throws RuntimeException if startup fails; the partial startup has then already been cleaned up
      */
     public Injector inject() {
         Injector active = injector;
@@ -584,8 +652,16 @@ public class GuiceContext<J extends GuiceContext<J>> implements IGuiceContext {
     }
 
     /**
-     * Exactly-once cleanup for the current injector lifecycle.
-     * Concurrent callers await cleanup; cleanup reentering on its owning thread returns.
+     * Exactly-once cleanup for the current injector lifecycle (generation).
+     * <p>
+     * Runs the pre-destroy hooks in {@code shutdownSortOrder()} then class-name order, isolating hook
+     * failures, then releases the scan state and resets the service cache and configuration. Always acts on
+     * the current generation. Concurrent and repeated callers block (uninterruptibly) until the running
+     * cleanup completes and then return without repeating it; a hook that re-enters on the cleanup thread
+     * returns immediately. A pending readiness of the generation fails. Safe before any setup and after a
+     * failed startup. There is deliberately no timeout: a hook that never returns blocks this method, all
+     * concurrent callers and the JVM shutdown hook. A new generation can start only after this returns.
+     * See the class documentation for the full contract.
      */
     @SuppressWarnings("unused")
     public void destroy() {
@@ -744,6 +820,12 @@ public class GuiceContext<J extends GuiceContext<J>> implements IGuiceContext {
 
     /**
      * Returns a future that completes when post-startup services finish.
+     * <p>
+     * The future belongs to one generation. The first {@code inject()} after a {@link #destroy()} (or after
+     * a failed startup) starts a new generation with a new, pending future; between {@code destroy()} and that
+     * call this still returns the destroyed generation's final state. A handle taken from an earlier generation
+     * is never changed by a later one. It fails if the generation's startup fails or the generation is
+     * destroyed before startup finished.
      *
      * @return a future completed when startup has fully finished
      */
