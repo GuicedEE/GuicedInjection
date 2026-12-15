@@ -110,8 +110,8 @@ final class StartupDiagnostics {
             Files.createDirectories(directory);
             Files.writeString(directory.resolve("startup.json"), json(result) + "\n", StandardOpenOption.CREATE_NEW);
         } catch (Exception failure) {
-            System.err.println("Guiced startup diagnostics could not be written: "
-                    + failure.getClass().getSimpleName());
+            org.apache.logging.log4j.LogManager.getLogger(StartupDiagnostics.class)
+                    .warn("Guiced startup diagnostics could not be written: {}", failure.getClass().getSimpleName());
         } finally {
             EVENTS.clear();
         }

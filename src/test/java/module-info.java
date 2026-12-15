@@ -1,6 +1,7 @@
 module guice.injection.tests {
     requires java.compiler;
     requires java.management;
+    uses java.net.spi.URLStreamHandlerProvider;
 
     provides com.guicedee.client.services.IGuiceDiscovery with
             com.guicedee.tests.discovery.DiscoveryLifecycleProbe.Index;
@@ -27,5 +28,6 @@ module guice.injection.tests {
 
     opens com.guicedee.tests to
             org.junit.platform.commons,
-            com.google.guice;
+            com.google.guice,
+            com.guicedee.guicedinjection;
 }

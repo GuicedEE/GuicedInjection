@@ -19,6 +19,8 @@ import static java.lang.Math.max;
 import static java.lang.Math.min;
 
 import java.io.IOException;
+import java.io.InvalidObjectException;
+import java.io.Serial;
 import java.io.ObjectInputStream;
 import java.io.ObjectOutputStream;
 import java.io.Serializable;
@@ -76,6 +78,9 @@ import java.util.Objects;
  * @param <T> the type of elements held in this collection
  */
 public class GlueList<T> extends AbstractList<T> implements List<T>, Cloneable, Serializable {
+
+    @Serial
+    private static final long serialVersionUID = 1338945673922734304L;
 
     private static final int DEFAULT_CAPACITY = 10;
     private static final int MAX_ARRAY_SIZE = Integer.MAX_VALUE - 8;
@@ -160,6 +165,11 @@ public class GlueList<T> extends AbstractList<T> implements List<T>, Cloneable, 
     @Override
     public boolean add(T element) {
 
+        append(element);
+        return true;
+    }
+
+    private void append(T element) {
         Node<T> l = last;
 
         if (l.isAddable()) {
@@ -173,8 +183,6 @@ public class GlueList<T> extends AbstractList<T> implements List<T>, Cloneable, 
 
         modCount++;
         size++;
-
-        return true;
     }
 
     /**
@@ -187,7 +195,7 @@ public class GlueList<T> extends AbstractList<T> implements List<T>, Cloneable, 
     @Override
     public void add(int index, T element) {
 
-        rangeCheckForAdd(index);
+        checkInsertionIndex(index);
 
         Node<T> node = getNodeForAdd(index);
 
@@ -254,7 +262,7 @@ public class GlueList<T> extends AbstractList<T> implements List<T>, Cloneable, 
         size++;
     }
 
-    private void rangeCheckForAdd(int index) {
+    private void checkInsertionIndex(int index) {
 
         if (index > size || index < 0) {
             throw new ArrayIndexOutOfBoundsException(index);
@@ -346,36 +354,32 @@ public class GlueList<T> extends AbstractList<T> implements List<T>, Cloneable, 
             return true;
         }
 
-        if (len > remainedStorage) {
 
-            System.arraycopy(collection, 0, last.elementData, elementSize, remainedStorage);
+        System.arraycopy(collection, 0, last.elementData, elementSize, remainedStorage);
 
-            last.elementDataPointer += remainedStorage;
-            size += remainedStorage;
+        last.elementDataPointer += remainedStorage;
+        size += remainedStorage;
 
-            int newLen = (size >>> 1);
-            int remainedDataLen = len - remainedStorage;
+        int newLen = (size >>> 1);
+        int remainedDataLen = len - remainedStorage;
 
-            int initialLen = (newLen > remainedDataLen) ? newLen : remainedDataLen;
+        int initialLen = (newLen > remainedDataLen) ? newLen : remainedDataLen;
 
-            Node<T> l = last;
+        Node<T> l = last;
 
-            Node<T> newNode = new Node<>(l, null, size, initialLen);
+        Node<T> newNode = new Node<>(l, null, size, initialLen);
 
-            System.arraycopy(collection, remainedStorage, newNode.elementData, 0, remainedDataLen);
+        System.arraycopy(collection, remainedStorage, newNode.elementData, 0, remainedDataLen);
 
-            newNode.elementDataPointer += remainedDataLen;
+        newNode.elementDataPointer += remainedDataLen;
 
-            last = newNode;
-            l.next = last;
+        last = newNode;
+        l.next = last;
 
-            modCount++;
-            size += remainedDataLen;
+        modCount++;
+        size += remainedDataLen;
 
-            return true;
-        }
-
-        return false;
+        return true;
     }
 
     /**
@@ -427,26 +431,12 @@ public class GlueList<T> extends AbstractList<T> implements List<T>, Cloneable, 
     public int indexOf(Object o) {
 
         int index = 0;
-
-        if (o == null) {
-
-            for (Node<T> node = first; node != null; node = node.next) {
-                for (int i = 0; i < node.elementDataPointer; i++) {
-                    if (node.elementData[i] == null) {
-                        return index;
-                    }
-                    index++;
+        for (Node<T> node = first; node != null; node = node.next) {
+            for (int i = 0; i < node.elementDataPointer; i++) {
+                if (Objects.equals(o, node.elementData[i])) {
+                    return index;
                 }
-            }
-        } else {
-
-            for (Node<T> node = first; node != null; node = node.next) {
-                for (int i = 0; i < node.elementDataPointer; i++) {
-                    if (o.equals(node.elementData[i])) {
-                        return index;
-                    }
-                    index++;
-                }
+                index++;
             }
         }
 
@@ -463,25 +453,12 @@ public class GlueList<T> extends AbstractList<T> implements List<T>, Cloneable, 
     public int lastIndexOf(Object o) {
 
         int index = size - 1;
-
-        if (o == null) {
-            for (Node<T> node = last; node != null; node = node.pre) {
-                for (int i = node.elementDataPointer - 1; i >= 0; i--) {
-                    if (node.elementData[i] == null) {
-                        return index;
-                    }
-                    index--;
+        for (Node<T> node = last; node != null; node = node.pre) {
+            for (int i = node.elementDataPointer - 1; i >= 0; i--) {
+                if (Objects.equals(o, node.elementData[i])) {
+                    return index;
                 }
-            }
-        } else {
-
-            for (Node<T> node = last; node != null; node = node.pre) {
-                for (int i = node.elementDataPointer - 1; i >= 0; i--) {
-                    if (o.equals(node.elementData[i])) {
-                        return index;
-                    }
-                    index--;
-                }
+                index--;
             }
         }
 
@@ -549,31 +526,35 @@ public class GlueList<T> extends AbstractList<T> implements List<T>, Cloneable, 
         updateNodesAfterRemove(node);
 
         if (node.elementDataPointer == 0 && first != last) {
-
-            Node<T> next = node.next;
-            Node<T> prev = node.pre;
-
-            if (prev == null) {
-                first = next;
-            } else {
-                prev.next = next;
-                node.pre = null;
-            }
-
-            if (next == null) {
-                last = prev;
-            } else {
-                next.pre = prev;
-                node.next = null;
-            }
-
-            node.elementData = null;
+            unlinkEmptyNode(node);
         }
 
         size--;
         modCount++;
 
         return oldValue;
+    }
+
+    private void unlinkEmptyNode(Node<T> node) {
+
+        Node<T> next = node.next;
+        Node<T> prev = node.pre;
+
+        if (prev == null) {
+            first = next;
+        } else {
+            prev.next = next;
+            node.pre = null;
+        }
+
+        if (next == null) {
+            last = prev;
+        } else {
+            next.pre = prev;
+            node.next = null;
+        }
+
+        node.elementData = null;
     }
 
     /**
@@ -718,7 +699,8 @@ public class GlueList<T> extends AbstractList<T> implements List<T>, Cloneable, 
     @Override
     public void clear() {
 
-        for (Node<T> node = first; node != null; ) {
+        Node<T> node = first;
+        while (node != null) {
 
             Node<T> next = node.next;
 
@@ -765,18 +747,6 @@ public class GlueList<T> extends AbstractList<T> implements List<T>, Cloneable, 
     }
 
     /**
-     * Returns a view of the portion of this list between the specified indices.
-     *
-     * @param fromIndex low endpoint (inclusive) of the subList
-     * @param toIndex high endpoint (exclusive) of the subList
-     * @return a view of the specified range within this list
-     */
-    @Override
-    public List<T> subList(int fromIndex, int toIndex) {
-        return super.subList(fromIndex, toIndex);
-    }
-
-    /**
      * Returns an array containing all elements in this list.
      *
      * @return an array containing all elements
@@ -806,13 +776,21 @@ public class GlueList<T> extends AbstractList<T> implements List<T>, Cloneable, 
      * of the returned array is that of the specified array.
      *
      * @param a the array into which the elements are to be stored
-     * @param <T> the runtime type of the array to contain the collection
+     * @param <E> the runtime type of the array to contain the collection
      * @return an array containing the elements of this list
      */
     @SuppressWarnings("unchecked")
     @Override
-    public <T> T[] toArray(T[] a) {
-        return (T[]) Arrays.copyOf(toArray(), size, a.getClass());
+    public <E> E[] toArray(E[] a) {
+        Object[] elements = toArray();
+        if (a.length < elements.length) {
+            return (E[]) Arrays.copyOf(elements, elements.length, a.getClass());
+        }
+        System.arraycopy(elements, 0, a, 0, elements.length);
+        if (a.length > elements.length) {
+            a[elements.length] = null;
+        }
+        return a;
     }
 
     /**
@@ -820,6 +798,7 @@ public class GlueList<T> extends AbstractList<T> implements List<T>, Cloneable, 
      *
      * @return {@code true} if this list is empty
      */
+    @Override
     public boolean isEmpty() {
         return size == 0;
     }
@@ -887,30 +866,24 @@ public class GlueList<T> extends AbstractList<T> implements List<T>, Cloneable, 
         try {
             GlueList<T> clone = (GlueList<T>) super.clone();
 
-            clone.first = clone.last = null;
-
-            int capacity = min(MAX_ARRAY_SIZE, max(clone.size, max(clone.initialCapacity, DEFAULT_CAPACITY)));
-
-            Node<T> initNode = new Node<>(null, null, 0, capacity);
-
-            clone.initialCapacity = capacity;
-
-            clone.first = clone.last = initNode;
-
-            clone.modCount = 0;
-            clone.size = 0;
-
-            for (Node<T> node = first; node != null; node = node.next) {
-
-                for (int i = 0; i < node.elementDataPointer; i++) {
-                    clone.add(node.elementData[i]);
-                }
-            }
+            clone.copyStorageFrom(this);
 
             return clone;
         } catch (CloneNotSupportedException e) {
             throw new InternalError();
         }
+    }
+
+    private void copyStorageFrom(GlueList<T> original) {
+        initialCapacity = min(MAX_ARRAY_SIZE, max(original.size, max(original.initialCapacity, DEFAULT_CAPACITY)));
+        first = last = new Node<>(null, null, 0, initialCapacity);
+        modCount = 0;
+        size = 0;
+        for (Node<T> node = original.first; node != null; node = node.next) {
+            System.arraycopy(node.elementData, 0, last.elementData, size, node.elementDataPointer);
+            size += node.elementDataPointer;
+        }
+        last.elementDataPointer = size;
     }
 
     /**
@@ -919,23 +892,17 @@ public class GlueList<T> extends AbstractList<T> implements List<T>, Cloneable, 
      * @param s the stream
      * @throws IOException if an I/O error occurs
      */
+    @Serial
     private void writeObject(ObjectOutputStream s) throws IOException {
 
-        int expectedModCount = modCount;
-
+        Itr elements = new Itr();
         s.defaultWriteObject();
-
         s.writeInt(size);
-
-        for (Node<T> node = first; node != null; node = node.next) {
-            for (int i = 0; i < node.elementDataPointer; i++) {
-                s.writeObject(node.elementData[i]);
-            }
+        while (elements.hasNext()) {
+            s.writeObject(elements.next());
         }
-
-        if (modCount != expectedModCount) {
-            throw new ConcurrentModificationException();
-        }
+        // Serializing a nested object can call back into this list, even for the final element.
+        elements.checkForComodification();
     }
 
     /**
@@ -946,17 +913,21 @@ public class GlueList<T> extends AbstractList<T> implements List<T>, Cloneable, 
      * @throws ClassNotFoundException if the class of a serialized object could not be found
      */
     @SuppressWarnings("unchecked")
+    @Serial
     private void readObject(ObjectInputStream s) throws IOException, ClassNotFoundException {
 
-        clear();
-
         s.defaultReadObject();
-
-        int size = s.readInt();
-
-        for (int i = 0; i < size; i++) {
-            last.add((T) s.readObject());
+        int elementCount = s.readInt();
+        if (elementCount < 0 || elementCount != size) {
+            throw new InvalidObjectException("Invalid GlueList element count: " + elementCount);
         }
+        // Rebuild incrementally so the stream cannot request a large allocation by its count alone.
+        first = last = new Node<>(null, null, 0, DEFAULT_CAPACITY);
+        size = 0;
+        for (int i = 0; i < elementCount; i++) {
+            append((T) s.readObject());
+        }
+        modCount = 0;
     }
 
     static class Node<T> {

@@ -50,23 +50,15 @@ public final class CronExpression {
     private final boolean dayOfWeekIsWild;
     private final boolean dayOfMonthIsWild;
 
-    private CronExpression(
-            String expression,
-            Set<Integer> minutes,
-            Set<Integer> hours,
-            Set<Integer> daysOfMonth,
-            Set<Integer> months,
-            Set<Integer> daysOfWeek,
-            boolean dayOfMonthIsWild,
-            boolean dayOfWeekIsWild) {
+    private CronExpression(String expression, String[] parts) {
         this.expression = expression;
-        this.minutes = minutes;
-        this.hours = hours;
-        this.daysOfMonth = daysOfMonth;
-        this.months = months;
-        this.daysOfWeek = daysOfWeek;
-        this.dayOfMonthIsWild = dayOfMonthIsWild;
-        this.dayOfWeekIsWild = dayOfWeekIsWild;
+        minutes = parseField(parts[0], 0, 59, null);
+        hours = parseField(parts[1], 0, 23, null);
+        daysOfMonth = parseField(parts[2], 1, 31, null);
+        months = parseField(parts[3], 1, 12, MONTH_NAMES);
+        daysOfWeek = parseDayOfWeekField(parts[4]);
+        dayOfMonthIsWild = parts[2].equals("*");
+        dayOfWeekIsWild = parts[4].equals("*");
     }
 
     /**
@@ -83,18 +75,7 @@ public final class CronExpression {
             throw new IllegalArgumentException(
                     "Cron expression must have 5 fields (minute hour dom month dow): " + expr);
         }
-        boolean domWild = parts[2].equals("*");
-        boolean dowWild = parts[4].equals("*");
-
-        return new CronExpression(
-                expr,
-                parseField(parts[0], 0, 59, null),
-                parseField(parts[1], 0, 23, null),
-                parseField(parts[2], 1, 31, null),
-                parseField(parts[3], 1, 12, MONTH_NAMES),
-                parseDayOfWeekField(parts[4]),
-                domWild,
-                dowWild);
+        return new CronExpression(expr, parts);
     }
 
     private static Set<Integer> parseDayOfWeekField(String field) {
@@ -193,21 +174,15 @@ public final class CronExpression {
                         .withMinute(0)
                         .withSecond(0)
                         .withNano(0);
-                continue;
-            }
-            if (!matchesDay(candidate)) {
+            } else if (!matchesDay(candidate)) {
                 candidate = candidate.plusDays(1).withHour(0).withMinute(0);
-                continue;
-            }
-            if (!hours.contains(candidate.getHour())) {
+            } else if (!hours.contains(candidate.getHour())) {
                 candidate = candidate.plusHours(1).withMinute(0);
-                continue;
-            }
-            if (!minutes.contains(candidate.getMinute())) {
+            } else if (!minutes.contains(candidate.getMinute())) {
                 candidate = candidate.plusMinutes(1);
-                continue;
+            } else {
+                return Optional.of(candidate);
             }
-            return Optional.of(candidate);
         }
         return Optional.empty();
     }

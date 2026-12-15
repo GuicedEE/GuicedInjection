@@ -23,21 +23,19 @@ public interface ICopyable<J> {
      * @return {@code this} instance, for chaining
      */
     default J updateNonNullField(J source) {
-        Map<String, Field> trg = asMap(getClass().getDeclaredFields());
-        for (Map.Entry<String, Field> entry : trg.entrySet()) {
-            String key = entry.getKey();
-            Field f = entry.getValue();
-            f.setAccessible(true);
-            Field fieldTarget = trg.get(f.getName());
-            if (null != fieldTarget) {
-                try {
-                    Object value = f.get(source);
-                    if (value != null) {
-                        fieldTarget.set(this, value);
-                    }
-                } catch (IllegalAccessException e) {
-                    e.printStackTrace();
+        Map<String, Field> fields = asMap(getClass().getDeclaredFields());
+        for (Field field : fields.values()) {
+            try {
+                if (!field.canAccess(this) && !field.trySetAccessible()) {
+                    log.warn("Could not copy field {} on {}", field.getName(), getClass().getName());
+                    continue;
                 }
+                Object value = field.get(source);
+                if (value != null) {
+                    field.set(this, value);
+                }
+            } catch (IllegalAccessException unavailable) {
+                log.warn("Could not copy field {} on {}", field.getName(), getClass().getName());
             }
         }
         return (J) this;
@@ -45,6 +43,7 @@ public interface ICopyable<J> {
 
     /**
      * Converts an array of fields into a map keyed by field name, skipping static fields.
+     * The returned fields retain the accessibility of the input fields.
      *
      * @param fields the fields to map
      * @return a map of field names to fields
@@ -55,7 +54,6 @@ public interface ICopyable<J> {
             if ((Modifier.isStatic(f.getModifiers()))) {
                 continue;
             }
-            f.setAccessible(true);
             m.put(f.getName(), f);
         }
         return m;

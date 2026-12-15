@@ -402,7 +402,7 @@ public class JobService implements IGuicePreDestroy<JobService> {
     }
 
     private void scheduleCronExecution(String jobPoolName, CronExpression cron, Runnable task) {
-        Optional<Duration> nextDuration = cron.timeToNextExecution(ZonedDateTime.now());
+        Optional<Duration> nextDuration = cron.timeToNextExecution(ZonedDateTime.now(java.time.ZoneId.systemDefault()));
         if (nextDuration.isEmpty()) {
             log.warn("Cron job [{}] has no future execution time - not scheduling", jobPoolName);
             return;
@@ -480,8 +480,7 @@ public class JobService implements IGuicePreDestroy<JobService> {
      */
     @Deprecated(since = "2.1.0")
     public Object registerJobPool(String name, Object executorService) {
-        ensurePool(name);
-        return null;
+        return registerLegacyPool(name);
     }
 
     /**
@@ -494,6 +493,10 @@ public class JobService implements IGuicePreDestroy<JobService> {
      */
     @Deprecated(since = "2.1.0")
     public Object registerJobPollingPool(String name, Object executorService) {
+        return registerLegacyPool(name);
+    }
+
+    private Object registerLegacyPool(String name) {
         ensurePool(name);
         return null;
     }

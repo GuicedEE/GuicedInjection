@@ -18,15 +18,27 @@ public final class ScanScope {
             names.add(module.getName());
             layers.add(module.getLayer());
         }
+        includeMainModuleIfEmpty(names);
+        if (layers.isEmpty()) layers.add(ModuleLayer.boot());
+        Set<ModuleLayer> visible = new LinkedHashSet<>();
+        for (ModuleLayer layer : layers) collectLayers(layer, ignoreParents, visible);
+        validateModuleOwners(names, visible);
+        graph.enableNonSystemModules().enableModuleLayers(layers.toArray(ModuleLayer[]::new))
+                .acceptModules(names.toArray(String[]::new));
+        if (ignoreParents) graph.ignoreParentModuleLayers();
+        return graph;
+    }
+
+    private static void includeMainModuleIfEmpty(Set<String> names) {
         if (names.isEmpty()) {
             String main = Environment.getSystemPropertyOrEnvironment("jdk.module.main", "");
             if (main.isBlank())
                 throw new IllegalArgumentException("No scan sources matched. Register a named application module before injection.");
             names.add(main);
         }
-        if (layers.isEmpty()) layers.add(ModuleLayer.boot());
-        Set<ModuleLayer> visible = new LinkedHashSet<>();
-        for (ModuleLayer layer : layers) collectLayers(layer, ignoreParents, visible);
+    }
+
+    private static void validateModuleOwners(Set<String> names, Set<ModuleLayer> visible) {
         Map<String, Module> owners = new HashMap<>();
         for (ModuleLayer layer : visible) {
             for (Module module : layer.modules()) {
@@ -40,10 +52,6 @@ public final class ScanScope {
             names.removeAll(owners.keySet());
             throw new IllegalArgumentException("No scan sources matched module names " + names);
         }
-        graph.enableNonSystemModules().enableModuleLayers(layers.toArray(ModuleLayer[]::new))
-                .acceptModules(names.toArray(String[]::new));
-        if (ignoreParents) graph.ignoreParentModuleLayers();
-        return graph;
     }
 
     private static void collectLayers(ModuleLayer layer, boolean ignoreParents, Set<ModuleLayer> result) {

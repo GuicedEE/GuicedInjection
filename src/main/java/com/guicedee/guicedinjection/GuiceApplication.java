@@ -4,9 +4,11 @@ import com.guicedee.client.Environment;
 import com.guicedee.client.IGuiceContext;
 import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.concurrent.locks.LockSupport;
 import org.apache.logging.log4j.LogManager;
 
 /** Process entry boundary. Returns after startup; failed startup cleans up and exits unsuccessfully. */
@@ -41,7 +43,7 @@ public final class GuiceApplication {
         var phase = new AtomicReference<>("deadline configuration");
         Thread startup = null;
         int cleanupSeconds = 45;
-        boolean interrupted = false;
+        String failedPhase = null;
         try {
             cleanupSeconds = seconds("GUICEDEE_FAILED_STARTUP_CLEANUP_SECONDS", 45, 120);
             int startupSeconds = seconds("GUICEDEE_STARTUP_TIMEOUT_SECONDS", 300, 7200);
@@ -50,62 +52,69 @@ public final class GuiceApplication {
             startup = Thread.ofPlatform()
                     .daemon(false)
                     .name("guicedee-application-startup")
-                    .start(() -> {
-                        try {
-                            phase.set("context discovery");
-                            var active = StartupDiagnostics.measure("context-discovery", IGuiceContext::instance);
-                            context.set(active);
-                            phase.set("application preparation");
-                            StartupDiagnostics.measure("application-preparation", () -> {
-                                preparation.run();
-                                return null;
-                            });
-                            phase.set("injector initialization");
-                            active.inject();
-                            phase.set("asynchronous startup");
-                            active.getLoadingFinished().onComplete(result -> {
-                                if (result.succeeded()) ready.complete(null);
-                                else ready.completeExceptionally(result.cause());
-                            });
-                        } catch (Throwable failed) {
-                            ready.completeExceptionally(failed);
-                        }
-                    });
+                    .uncaughtExceptionHandler((thread, failure) -> ready.completeExceptionally(failure))
+                    .start(() -> initialize(preparation, context, phase, ready));
             ready.get(startupSeconds, TimeUnit.SECONDS);
-            StartupDiagnostics.end("application-startup", applicationStarted, true);
-            if (context.get() instanceof GuiceContext active) active.writeStartupDiagnostics();
-            return;
         } catch (InterruptedException cancelled) {
-            interrupted = true;
-            phase.set("interrupted startup");
+            Thread.currentThread().interrupt();
+            failedPhase = "interrupted startup";
         } catch (TimeoutException expired) {
-            phase.set("startup deadline exceeded");
-        } catch (Throwable failed) {
-            // Retain the fixed phase without repeating configuration values or raw causes.
+            failedPhase = "startup deadline exceeded";
+        } catch (ExecutionException | RuntimeException failed) {
+            failedPhase = phase.get();
         }
-        StartupDiagnostics.end("application-startup", applicationStarted, false);
-        if (context.get() instanceof GuiceContext active) active.writeStartupDiagnostics();
 
+        if (failedPhase == null) {
+            recordStartupOutcome(context.get(), applicationStarted, true);
+        } else {
+            stopFailedStartup(startup, context.get(), failedPhase, cleanupSeconds, applicationStarted);
+        }
+    }
+
+    private static void initialize(Runnable preparation, AtomicReference<IGuiceContext> context,
+            AtomicReference<String> phase, CompletableFuture<Void> ready) {
+        phase.set("context discovery");
+        var active = StartupDiagnostics.measure("context-discovery", IGuiceContext::instance);
+        context.set(active);
+        phase.set("application preparation");
+        StartupDiagnostics.measure("application-preparation", () -> {
+            preparation.run();
+            return null;
+        });
+        phase.set("injector initialization");
+        active.inject();
+        phase.set("asynchronous startup");
+        active.getLoadingFinished().onComplete(result -> {
+            if (result.succeeded()) ready.complete(null);
+            else ready.completeExceptionally(result.cause());
+        });
+    }
+
+    private static void recordStartupOutcome(IGuiceContext context, long started, boolean succeeded) {
+        StartupDiagnostics.end("application-startup", started, succeeded);
+        if (context instanceof GuiceContext active) active.writeStartupDiagnostics();
+    }
+
+    private static void stopFailedStartup(Thread startup, IGuiceContext context, String phase, int cleanupSeconds,
+            long started) {
         // A stuck cleanup hook or JVM shutdown hook must not leave a failed process serving traffic.
-        final int cleanupBudget = cleanupSeconds;
         Thread.ofPlatform().daemon().name("guicedee-failed-startup-deadline").start(() -> {
-            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(cleanupBudget);
-            while (System.nanoTime() < deadline) {
-                try {
-                    TimeUnit.NANOSECONDS.sleep(Math.max(1, deadline - System.nanoTime()));
-                } catch (InterruptedException ignored) {
-                    // Preserve the absolute failure deadline.
-                }
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(cleanupSeconds);
+            long remaining;
+            while ((remaining = deadline - System.nanoTime()) > 0) {
+                LockSupport.parkNanos(remaining);
+                Thread.interrupted(); // Clear the interrupt so the watchdog can park until its deadline.
             }
             Runtime.getRuntime().halt(1);
         });
-        LogManager.getLogger(GuiceApplication.class)
-                .error("Application startup failed during {}; shutting down", phase.get());
-        if (startup != null) startup.interrupt();
+        boolean interrupted = Thread.interrupted();
         try {
-            var active = context.get();
-            if (active != null) active.destroy();
-        } catch (Throwable failedCleanup) {
+            recordStartupOutcome(context, started, false);
+            LogManager.getLogger(GuiceApplication.class)
+                    .error("Application startup failed during {}; shutting down", phase);
+            if (startup != null) startup.interrupt();
+            if (context != null) context.destroy();
+        } catch (RuntimeException failedCleanup) {
             LogManager.getLogger(GuiceApplication.class).error("Application startup cleanup failed");
         } finally {
             if (interrupted) Thread.currentThread().interrupt();
@@ -116,7 +125,7 @@ public final class GuiceApplication {
     private static int seconds(String name, int fallback, int maximum) {
         try {
             String value = Environment.getSystemPropertyOrEnvironment(name, Integer.toString(fallback));
-            if (!value.matches("[1-9][0-9]{0,3}")) throw new IllegalArgumentException();
+            if (!value.matches("[1-9]\\d{0,3}")) throw new IllegalArgumentException();
             int seconds = Integer.parseInt(value);
             if (seconds > maximum) throw new IllegalArgumentException();
             return seconds;

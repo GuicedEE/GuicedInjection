@@ -7,6 +7,8 @@ import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.ObjectInputStream;
 import java.io.ObjectOutputStream;
+import java.io.Serial;
+import java.io.Serializable;
 import java.util.Arrays;
 import java.util.ConcurrentModificationException;
 import java.util.List;
@@ -125,5 +127,73 @@ class GlueListTest {
         values.trimToSize();
         values.add("reused");
         assertEquals(List.of("reused"), values);
+    }
+
+    @Test
+    void serializationRestoresListThatHasOutgrownItsInitialNode() throws Exception {
+        var values = new GlueList<Integer>(2);
+        for (int i = 0; i < 30; i++) values.add(i);
+
+        var bytes = new ByteArrayOutputStream();
+        try (var output = new ObjectOutputStream(bytes)) {
+            output.writeObject(values);
+        }
+        try (var input = new ObjectInputStream(new ByteArrayInputStream(bytes.toByteArray()))) {
+            assertEquals(values, input.readObject());
+        }
+    }
+
+    @Test
+    void cloningPreservesSubclassAndOnlyCopiesListStorage() {
+        class TaggedList extends GlueList<StringBuilder> {
+            final Object tag = new Object();
+        }
+        var values = new TaggedList();
+        var element = new StringBuilder("shared");
+        values.add(element);
+
+        var clone = assertInstanceOf(TaggedList.class, values.clone());
+        assertSame(values.tag, clone.tag);
+        assertSame(element, clone.getFirst());
+        clone.clear();
+        assertEquals(1, values.size());
+    }
+
+    @Test
+    void serializationDetectsMutationByItsLastElement() throws Exception {
+        var values = new GlueList<Object>();
+        values.add(new MutatingElement(values));
+        try (var output = new ObjectOutputStream(new ByteArrayOutputStream())) {
+            assertThrows(ConcurrentModificationException.class, () -> output.writeObject(values));
+        }
+    }
+
+    @Test
+    void typedArrayReusesOversizedDestinationAndSetsTerminator() {
+        var values = new GlueList<>(List.of("left", "right"));
+        String[] storage = {"old", "old", "old", "keep"};
+
+        assertSame(storage, values.toArray(storage));
+        assertArrayEquals(new String[]{"left", "right", null, "keep"}, storage);
+        assertArrayEquals(new String[]{"left", "right"}, values.toArray(new String[0]));
+    }
+
+    @Test
+    void inheritsListEqualityAndHashingAcrossDifferentStorageLayouts() {
+        var values = new GlueList<String>(2);
+        List<String> expected = List.of("first", "second", "third");
+        expected.forEach(values::add);
+
+        assertEquals(expected, values);
+        assertEquals(values, expected);
+        assertEquals(expected.hashCode(), values.hashCode());
+    }
+
+    private record MutatingElement(GlueList<Object> owner) implements Serializable {
+        @Serial
+        private Object writeReplace() {
+            owner.clear();
+            return "replaced";
+        }
     }
 }

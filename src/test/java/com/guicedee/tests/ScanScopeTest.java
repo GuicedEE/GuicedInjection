@@ -3,7 +3,11 @@ package com.guicedee.tests;
 import static org.junit.jupiter.api.Assertions.*;
 
 import com.guicedee.client.IGuiceContext;
+import com.guicedee.client.services.IGuiceConfig;
+import com.guicedee.client.services.lifecycle.IGuiceConfigurator;
+import com.guicedee.client.services.lifecycle.IGuicePreDestroy;
 import com.guicedee.client.utils.ClassLoading;
+import com.guicedee.guicedinjection.GuiceContext;
 import com.guicedee.guicedinjection.ScanScope;
 import io.github.classgraph.ClassGraph;
 import java.lang.module.ModuleFinder;
@@ -61,6 +65,34 @@ class ScanScopeTest {
                 .ignoreFieldVisibility()
                 .enableMethodInfo()
                 .ignoreMethodVisibility();
+    }
+
+    @Test
+    void onDemandScanUsesTheScannerSuppliedByAConfigurator() {
+        var context = GuiceContext.instance();
+        var customScanner = new ClassGraph();
+        class Configurator implements IGuiceConfigurator<Configurator> {
+            @Override
+            public IGuiceConfig configure(IGuiceConfig config) {
+                GuiceContext.setScanner(customScanner);
+                return config;
+            }
+        }
+        var services = IGuiceContext.getAllLoadedServices();
+        services.put(IGuiceConfigurator.class, Set.of(new Configurator()));
+        services.put(IGuicePreDestroy.class, Set.of());
+        IGuiceContext.scanModules.add(anchor.getModule());
+        String discoveryMode = System.getProperty("GUICEDEE_DISCOVERY_MODE");
+        System.setProperty("GUICEDEE_DISCOVERY_MODE", "scan");
+        try {
+            assertNotNull(context.getScanResult());
+            assertSame(customScanner, context.getScanner());
+        } finally {
+            IGuiceContext.scanModules.remove(anchor.getModule());
+            if (discoveryMode == null) System.clearProperty("GUICEDEE_DISCOVERY_MODE");
+            else System.setProperty("GUICEDEE_DISCOVERY_MODE", discoveryMode);
+            context.destroy();
+        }
     }
 
     @Test

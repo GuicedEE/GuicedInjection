@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 import com.guicedee.guicedinjection.GuiceApplication;
 import com.guicedee.guicedinjection.GuiceContext;
+import com.guicedee.guicedinjection.InjectLogger;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
@@ -12,6 +13,7 @@ import java.util.Locale;
 import java.util.Set;
 import java.util.concurrent.CountDownLatch;
 import java.util.regex.Pattern;
+import org.apache.logging.log4j.Logger;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -51,6 +53,23 @@ class StartupDiagnosticsTest {
     void timesOutBlockedPreparation() throws Exception {
         String log = runProbe("blocked", "1", 1);
         assertTrue(log.contains("Application startup failed during startup deadline exceeded"), log);
+        assertFalse(log.contains("PROBE_READY"), log);
+        assertEvent(readReport(), "application-startup", false);
+    }
+
+    @Test
+    void reportsUncaughtPreparationErrorWithoutLeakingItsMessage() throws Exception {
+        String log = runProbe("preparation-error", "30", 1);
+        assertTrue(log.contains("Application startup failed during application preparation"), log);
+        assertFalse(log.contains("fixture error detail"), log);
+        assertFalse(log.contains("PROBE_READY"), log);
+        assertEvent(readReport(), "application-preparation", false);
+    }
+
+    @Test
+    void interruptionRejectsStartupWithoutWaitingForTheDeadline() throws Exception {
+        String log = runProbe("interrupted", "60", 1);
+        assertTrue(log.contains("Application startup failed during interrupted startup"), log);
         assertFalse(log.contains("PROBE_READY"), log);
         assertEvent(readReport(), "application-startup", false);
     }
@@ -103,16 +122,25 @@ class StartupDiagnosticsTest {
 
     public static final class Probe {
         public static void main(String[] args) {
+            Thread applicationThread = Thread.currentThread();
             GuiceApplication.run(Probe.class, () -> {
                 switch (args[0]) {
                     case "failure" -> throw new IllegalStateException("fixture exception detail");
+                    case "preparation-error" -> throw new AssertionError("fixture error detail");
                     case "blocked" -> awaitInterruption();
+                    case "interrupted" -> {
+                        applicationThread.interrupt();
+                        awaitInterruption();
+                    }
                     case "scan" -> GuiceContext.instance().getConfig().setClasspathScanning(true);
                     default -> throw new IllegalArgumentException(args[0]);
                 }
             });
-            if (GuiceContext.instance().existingInjector().isEmpty()) {
-                throw new AssertionError("Startup returned without an injector");
+            var injector = GuiceContext.instance().existingInjector().orElseThrow(
+                    () -> new AssertionError("Startup returned without an injector"));
+            var fixture = injector.getInstance(LoggerFixture.class);
+            if (fixture.logger == null || !"startup-fixture".equals(fixture.logger.getName())) {
+                throw new AssertionError("Private @InjectLogger field did not receive its configured logger");
             }
             GuiceContext.instance().destroy();
             System.out.println("PROBE_READY");
@@ -126,5 +154,10 @@ class StartupDiagnosticsTest {
                 throw new IllegalStateException(interrupted);
             }
         }
+    }
+
+    public static final class LoggerFixture {
+        @InjectLogger("startup-fixture")
+        private Logger logger;
     }
 }

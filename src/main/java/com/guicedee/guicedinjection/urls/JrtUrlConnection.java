@@ -13,7 +13,7 @@ import java.nio.file.Path;
  * URLConnection for {@code jrt:} URLs, normalizing {@code jar:jrt:/} variants.
  */
 public class JrtUrlConnection extends URLConnection {
-    private Path path;
+    private final Path path;
 
     /**
      * Cleans up incorrectly found jar:jrt urls and returns a viable URI
@@ -30,7 +30,9 @@ public class JrtUrlConnection extends URLConnection {
      * No-op connect, as the path is resolved on construction.
      */
     @Override
-    public void connect() throws IOException {}
+    public void connect() throws IOException {
+        // The path is resolved during construction and no connection needs to be opened.
+    }
 
     /**
      * Returns the content length of the resolved path.
@@ -39,7 +41,8 @@ public class JrtUrlConnection extends URLConnection {
      */
     @Override
     public int getContentLength() {
-        return (int) path.toFile().length();
+        long length = getContentLengthLong();
+        return length > Integer.MAX_VALUE ? -1 : (int) length;
     }
 
     /**
@@ -49,7 +52,11 @@ public class JrtUrlConnection extends URLConnection {
      */
     @Override
     public long getContentLengthLong() {
-        return path.toFile().length();
+        try {
+            return Files.size(path);
+        } catch (IOException unavailable) {
+            return -1;
+        }
     }
 
     /**
@@ -59,7 +66,7 @@ public class JrtUrlConnection extends URLConnection {
      */
     @Override
     public long getDate() {
-        return path.toFile().lastModified();
+        return getLastModified();
     }
 
     /**
@@ -69,7 +76,11 @@ public class JrtUrlConnection extends URLConnection {
      */
     @Override
     public long getLastModified() {
-        return path.toFile().lastModified();
+        try {
+            return Files.getLastModifiedTime(path).toMillis();
+        } catch (IOException unavailable) {
+            return 0;
+        }
     }
 
     /**
