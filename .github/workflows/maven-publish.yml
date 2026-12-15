@@ -41,6 +41,7 @@ jobs:
       name: 'Guiced Injection'
       sonarProjectName: 'GuicedEE_GuicedInjection'
       sonarOrganization: 'guicedee'
+      reportSnapshotSonar: true
       snapshotOnly: ${{ github.event_name == 'push' }}
       publishToCentral: ${{inputs.centralRelease}}
     secrets: inherit

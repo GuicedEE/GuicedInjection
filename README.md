@@ -260,3 +260,9 @@ Issues and pull requests are welcome.
 ## 📄 License
 
 [Apache 2.0](https://www.apache.org/licenses/LICENSE-2.0)
+
+## Snapshot verification
+
+Pushes to master require Maven verification before snapshot publication.
+Check the Actions summary for separate SonarCloud scanner failures and the
+upload log for the timestamped snapshot. PR and release checks remain blocking.
