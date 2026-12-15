@@ -47,7 +47,7 @@ class ShutdownLifecycleTest {
         Files.writeString(temporary.resolve(".env"), "GUICEDEE_SHUTDOWN_FIXTURE=true\n");
         Files.writeString(temporary.resolve(".env.local"), "GUICEDEE_SHUTDOWN_FIXTURE=true\n");
         Path output = Path.of("target/shutdown-lifecycle-" + mode + ".log").toAbsolutePath();
-        var builder = new ProcessBuilder(List.of(
+        var builder = JavaProbe.process(List.of(
                         Path.of(Environment.getSystemPropertyOrEnvironment("java.home", null), "bin/java")
                                 .toString(),
                         "--module-path",

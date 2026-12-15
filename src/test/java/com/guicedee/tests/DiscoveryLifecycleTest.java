@@ -86,7 +86,7 @@ class DiscoveryLifecycleTest {
         arguments.add(
                 (classpath ? "" : "guice.injection.tests/") + "com.guicedee.tests.discovery.DiscoveryLifecycleProbe");
         arguments.add(mode);
-        var builder = new ProcessBuilder(arguments)
+        var builder = JavaProbe.process(arguments)
                 .directory(temporary.toFile())
                 .redirectErrorStream(true)
                 .redirectOutput(output.toFile());

@@ -114,7 +114,7 @@ class LifecycleResetContractTest {
             <Configuration><Appenders><Console name="fixture"><PatternLayout pattern="%level %logger %msg%n"/></Console></Appenders>
             <Loggers><Root level="fatal"><AppenderRef ref="fixture"/></Root></Loggers></Configuration>
             """);
-        var builder = new ProcessBuilder(List.of(
+        var builder = JavaProbe.process(List.of(
                         Path.of(Environment.getSystemPropertyOrEnvironment("java.home", null), "bin/java")
                                 .toString(),
                         "-Dlog4j2.configurationFile=" + logging.toUri(),

@@ -43,7 +43,7 @@ class CloudLoggingIT {
             throws Exception {
         Path directory = Files.createDirectory(temporary.resolve(mode + "-" + cloud));
         Path out = directory.resolve("stdout.log"), err = directory.resolve("stderr.log");
-        var builder = new ProcessBuilder(
+        var builder = JavaProbe.process(List.of(
                         Path.of(Environment.getSystemPropertyOrEnvironment("java.home", null), "bin/java")
                                 .toString(),
                         "--module-path",
@@ -52,7 +52,7 @@ class CloudLoggingIT {
                         "ALL-MODULE-PATH",
                         "--module",
                         "guice.injection.tests/" + ConsoleLoggingProbe.class.getName(),
-                        mode)
+                        mode))
                 .directory(directory.toFile())
                 .redirectOutput(out.toFile())
                 .redirectError(err.toFile());
@@ -92,7 +92,7 @@ class CloudLoggingIT {
         }
         assertTrue(modules.contains(packaged.toString()), "The child must test the packaged artifact");
         Path output = temporary.resolve("cloud-logging.log");
-        var builder = new ProcessBuilder(
+        var builder = JavaProbe.process(List.of(
                         Path.of(Environment.getSystemPropertyOrEnvironment("java.home", null), "bin/java")
                                 .toString(),
                         "--module-path",
@@ -101,7 +101,7 @@ class CloudLoggingIT {
                         "ALL-MODULE-PATH",
                         "--module",
                         "guice.injection.tests/" + CloudLoggingProbe.class.getName(),
-                        packaged.toString())
+                        packaged.toString()))
                 .directory(temporary.toFile())
                 .redirectErrorStream(true)
                 .redirectOutput(output.toFile());

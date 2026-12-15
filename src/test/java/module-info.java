@@ -1,5 +1,6 @@
 module guice.injection.tests {
     requires java.compiler;
+    requires java.management;
 
     provides com.guicedee.client.services.IGuiceDiscovery with
             com.guicedee.tests.discovery.DiscoveryLifecycleProbe.Index;
