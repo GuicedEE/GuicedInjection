@@ -15,6 +15,14 @@ import org.apache.logging.log4j.LogManager;
 public final class GuiceApplication {
     private GuiceApplication() {}
 
+    /**
+     * Starts Guiced using the configured discovery providers without additional preparation.
+     * Use {@link #run(Class)} to apply application annotation defaults and register its module.
+     */
+    public static void run() {
+        run(() -> {});
+    }
+
     /** Applies application annotation defaults before context discovery, then registers and starts it. */
     public static void run(Class<?> applicationClass) {
         run(applicationClass, () -> {});

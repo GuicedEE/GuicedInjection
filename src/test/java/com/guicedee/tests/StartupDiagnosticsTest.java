@@ -22,6 +22,13 @@ class StartupDiagnosticsTest {
     Path temporary;
 
     @Test
+    void startsWithoutAnApplicationClassOrPreparation() throws Exception {
+        String log = runProbe("no-args", "30", 0);
+        assertTrue(log.contains("PROBE_READY"), log);
+        assertEvent(readReport(), "application-startup", true);
+    }
+
+    @Test
     void recordsSuccessfulStartupWithScanAndInjectorInventories() throws Exception {
         String log = runProbe("scan", "30", 0);
         assertTrue(log.contains("PROBE_READY"), log);
@@ -122,9 +129,18 @@ class StartupDiagnosticsTest {
 
     public static final class Probe {
         public static void main(String[] args) {
+            if ("no-args".equals(args[0])) {
+                GuiceApplication.run();
+            } else {
+                startWithPreparation(args[0]);
+            }
+            verifyStartup();
+        }
+
+        private static void startWithPreparation(String mode) {
             Thread applicationThread = Thread.currentThread();
             GuiceApplication.run(Probe.class, () -> {
-                switch (args[0]) {
+                switch (mode) {
                     case "failure" -> throw new IllegalStateException("fixture exception detail");
                     case "preparation-error" -> throw new AssertionError("fixture error detail");
                     case "blocked" -> awaitInterruption();
@@ -133,9 +149,12 @@ class StartupDiagnosticsTest {
                         awaitInterruption();
                     }
                     case "scan" -> GuiceContext.instance().getConfig().setClasspathScanning(true);
-                    default -> throw new IllegalArgumentException(args[0]);
+                    default -> throw new IllegalArgumentException(mode);
                 }
             });
+        }
+
+        private static void verifyStartup() {
             var injector = GuiceContext.instance().existingInjector().orElseThrow(
                     () -> new AssertionError("Startup returned without an injector"));
             var fixture = injector.getInstance(LoggerFixture.class);

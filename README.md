@@ -158,7 +158,7 @@ Control the scan scope with SPI interfaces — implement and register via `Servi
 
 ### Module inclusions
 
-Register application modules before injection with `IGuiceContext.registerModule(Main.class)`. Libraries can contribute resolved module names through the inclusion SPI.
+When a registered `IGuiceScanModuleInclusions` provider includes your application module, start with `GuiceApplication.run()` (available from 2.8.0-SNAPSHOT). Use `GuiceApplication.run(Main.class)` to apply annotation defaults and include the module containing `Main`. Use `GuiceApplication.run(Runnable)` for additional preparation before injection.
 
 ```java
 public class OrdersModuleInclusions implements IGuiceScanModuleInclusions<OrdersModuleInclusions> {
